@@ -14,6 +14,7 @@ import os
 import queue
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import threading
@@ -28,6 +29,8 @@ from typing import IO, Protocol, cast
 from typing_extensions import override
 from websockets.exceptions import WebSocketException
 from websockets.sync.client import connect
+
+from inkflow.logging import logger
 
 # ── discovery ─────────────────────────────────────────────────────────────────
 
@@ -89,11 +92,27 @@ class _QuietRequestHandler(SimpleHTTPRequestHandler):
         pass
 
 
+class _LoopbackServer(ThreadingHTTPServer):
+    # Chromium hangs up on a <video> once it has the metadata it needs, mid-way
+    # through the full file this handler sends, so a disconnect is routine.
+    @override
+    def handle_error(
+        self,
+        request: socket.socket | tuple[bytes, socket.socket],
+        client_address: object,
+    ) -> None:
+        error = sys.exc_info()[1]
+        if isinstance(error, (ConnectionResetError, BrokenPipeError)):
+            logger.debug(f"Chromium closed a request early: {error}")
+            return
+        super().handle_error(request, client_address)
+
+
 @contextmanager
 def serve_directory(directory: Path) -> Generator[str]:
     """Serve ``directory`` on an ephemeral loopback port; yields the base URL."""
     handler = functools.partial(_QuietRequestHandler, directory=str(directory))
-    with ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
+    with _LoopbackServer(("127.0.0.1", 0), handler) as server:
         threading.Thread(target=server.serve_forever, daemon=True).start()
         try:
             yield f"http://127.0.0.1:{server.server_address[1]}"

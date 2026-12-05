@@ -5,7 +5,10 @@ import base64
 import http.client
 import io
 import json
+import logging
 import queue
+import socket
+import struct
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -22,6 +25,7 @@ from inkflow.chromium import (
     print_to_pdf,
     serve_directory,
 )
+from inkflow.logging import collect_logs
 
 # ── discovery ─────────────────────────────────────────────────────────────────
 
@@ -89,6 +93,27 @@ def test_serve_directory_serves_files(tmp_path: Path) -> None:
         connection.request("GET", "/assets/pic.svg")
         assert connection.getresponse().read() == b"<svg/>"
         connection.close()
+
+
+def test_serve_directory_logs_a_client_hang_up_at_debug(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Large enough that the response cannot sit whole in the socket buffers when
+    # the client resets, so the server is still writing.
+    (tmp_path / "clip.mp4").write_bytes(bytes(32 * 1024 * 1024))
+    with (
+        collect_logs(logging.DEBUG) as entries,
+        serve_directory(tmp_path) as base_url,
+    ):
+        host, port = base_url.removeprefix("http://").split(":")
+        client = socket.create_connection((host, int(port)))
+        client.sendall(b"GET /clip.mp4 HTTP/1.1\r\nHost: x\r\n\r\n")
+        client.recv(1024)
+        # A zero linger timeout makes close() send RST, as Chromium does.
+        client.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
+        client.close()
+    assert capsys.readouterr().err == ""
+    assert any("closed a request early" in entry.message for entry in entries)
 
 
 # ── DevTools protocol ─────────────────────────────────────────────────────────
