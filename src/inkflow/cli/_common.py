@@ -5,6 +5,7 @@ from pathlib import Path
 
 import click
 from rich.console import Console
+from typing_extensions import override
 
 from inkflow import logging as inkflow_logging
 from inkflow import sync
@@ -18,8 +19,40 @@ _level_choice = click.Choice(inkflow_logging.LEVEL_NAMES)
 # can be piped and redirected; status lines and diagnostics use the stderr console.
 output_console = Console()
 
+RENAMED_COMMANDS = {
+    "add": "svg new",
+    "colorize": "svg colorize",
+    "label2id": "svg label2id",
+    "layouts": "layout list",
+    "palette": "theme palette",
+    "sync": "svg sync",
+}
+"""Removed top-level commands and the command that replaced each."""
 
-@click.group()
+
+class _InkflowGroup(click.Group):
+    """Names a removed command's replacement, where click would guess a near match."""
+
+    @override
+    def resolve_command(
+        self, ctx: click.Context, args: list[str]
+    ) -> tuple[str | None, click.Command | None, list[str]]:
+        try:
+            return super().resolve_command(ctx, args)
+        except click.exceptions.NoSuchCommand as error:
+            replacement = RENAMED_COMMANDS.get(error.command_name)
+            if replacement is None:
+                raise
+            message = (
+                f"No such command {error.command_name!r}: "
+                + f"it is now 'inkflow {replacement}'."
+            )
+            raise click.exceptions.NoSuchCommand(
+                error.command_name, message, ctx=ctx
+            ) from None
+
+
+@click.group(cls=_InkflowGroup)
 @click.version_option()
 @click.option(
     "--log-level",

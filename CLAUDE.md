@@ -157,7 +157,9 @@ src/
                                function is named after its verb unless that would shadow a
                                builtin used in the module's annotations
     cli/              CLI package (entry point inkflow.cli:main). _common.py holds the
-                               `main` group, shared options, and the Project helper;
+                               `main` group (an unknown command in `RENAMED_COMMANDS`
+                               fails naming its replacement), shared options, and the
+                               Project helper;
                                commands are grouped by area: project.py (init, setup-git,
                                completion, and a hidden `clean` that older setup-git runs
                                wrote into hooks and .git/config, forwarding to `svg clean`/

@@ -12,6 +12,7 @@ import yaml
 from click.testing import CliRunner
 
 from inkflow.cli import main
+from inkflow.cli._common import RENAMED_COMMANDS
 
 ROOT = "<root>"
 FlagsByCommand = dict[str, dict[str, bool]]
@@ -385,6 +386,21 @@ class TestCleanCompat:
         assert (
             "clean" not in runner.invoke(main, ["--help"]).output.split("Commands:")[1]
         )
+
+
+class TestRenamedCommands:
+    @pytest.mark.parametrize(("old", "new"), RENAMED_COMMANDS.items())
+    def test_names_the_replacement(self, runner: CliRunner, old: str, new: str) -> None:
+        result = runner.invoke(main, [old])
+        assert result.exit_code == 2
+        assert f"it is now 'inkflow {new}'" in result.output
+
+    @pytest.mark.parametrize("new", RENAMED_COMMANDS.values())
+    def test_replacement_exists(self, runner: CliRunner, new: str) -> None:
+        assert runner.invoke(main, [*new.split(), "--help"]).exit_code == 0
+
+    def test_unknown_command_keeps_click_suggestions(self, runner: CliRunner) -> None:
+        assert "Did you mean 'serve'?" in runner.invoke(main, ["serv"]).output
 
 
 class TestSyncCheck:
