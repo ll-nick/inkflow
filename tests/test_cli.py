@@ -355,6 +355,38 @@ class TestCleanModes:
         assert '<rect id="box"/>' in printed[0]
 
 
+class TestCleanCompat:
+    """`clean` is what clones set up by an older setup-git still call."""
+
+    def test_hook_form_cleans_and_points_at_setup_git(
+        self, runner: CliRunner, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.chdir(tmp_path)
+        Path("dirty.svg").write_text(_DIRTY_SVG, encoding="utf-8")
+        result = runner.invoke(main, ["clean", "dirty.svg"])
+        assert result.exit_code == 0
+        assert "inkscape:" not in Path("dirty.svg").read_text(encoding="utf-8")
+        assert "setup-git" in result.stderr
+
+    def test_diff_driver_form_prints_quietly(
+        self, runner: CliRunner, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.chdir(tmp_path)
+        Path("dirty.svg").write_text(_DIRTY_SVG, encoding="utf-8")
+        result = runner.invoke(main, ["clean", "--stdout", "dirty.svg"])
+        assert result.exit_code == 0
+        assert (
+            result.stdout == runner.invoke(main, ["svg", "cleaned", "dirty.svg"]).stdout
+        )
+        assert result.stderr == ""
+        assert Path("dirty.svg").read_text(encoding="utf-8") == _DIRTY_SVG
+
+    def test_hidden_from_help(self, runner: CliRunner) -> None:
+        assert (
+            "clean" not in runner.invoke(main, ["--help"]).output.split("Commands:")[1]
+        )
+
+
 class TestSyncCheck:
     def test_check_stale_then_write(
         self, runner: CliRunner, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -652,7 +684,8 @@ class TestCarapaceSpec:
         found = {" ".join(path) or ROOT: flags}
         if isinstance(cmd, click.Group):
             for name, sub in cmd.commands.items():
-                found.update(TestCarapaceSpec._click_flags(sub, (*path, name)))
+                if not sub.hidden:
+                    found.update(TestCarapaceSpec._click_flags(sub, (*path, name)))
         return found
 
     @staticmethod
