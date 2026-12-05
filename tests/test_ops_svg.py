@@ -259,3 +259,8 @@ class TestHook:
         hook = _write(tmp_path / "pre-commit", own)
         assert git_setup.ensure_hook(tmp_path) is git_setup.FileStatus.UNCHANGED
         assert hook.read_text(encoding="utf-8") == own
+
+    def test_repo_hook_is_the_installed_one(self) -> None:
+        # This repo commits its own hook; setup-git would rewrite a stale copy.
+        repo_hook = Path(__file__).parents[1] / ".githooks" / "pre-commit"
+        assert repo_hook.read_text(encoding="utf-8") == git_setup.HOOK_SCRIPT
