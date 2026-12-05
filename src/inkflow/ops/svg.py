@@ -171,12 +171,9 @@ def label2id(request: SvgLabel2IdRequest, context: OpContext) -> ChangeSet:
             )
         if not result.changed:
             continue
-        renames = [
-            f"{rename.old_id} → {rename.new_id}"
-            for rename in result.renames
-            if rename.old_id is not None
-        ]
-        detail = ", ".join(renames)
+        detail = ", ".join(
+            f"{rename.old_id} → {rename.new_id}" for rename in result.renames
+        )
         if result.reference_edits:
             detail += f" ({result.reference_edits} reference(s))"
         contents[path] = result.text

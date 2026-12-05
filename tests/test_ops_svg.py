@@ -119,6 +119,11 @@ class TestLabel2Id:
         changes = svg.label2id(svg.SvgLabel2IdRequest((path,)), _NO_DECK)
         assert changes.summary == "no labels to promote in 1 file(s)"
 
+    def test_malformed_file_is_an_op_error(self, tmp_path: Path) -> None:
+        path = _write(tmp_path / "broken.svg", "<svg><g</svg>")
+        with pytest.raises(OpError, match=r"broken\.svg: invalid SVG"):
+            svg.label2id(svg.SvgLabel2IdRequest((path,)), _NO_DECK)
+
 
 class TestSync:
     def test_sweep_skips_bare_files(self, tmp_path: Path) -> None:

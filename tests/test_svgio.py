@@ -55,6 +55,10 @@ class TestParseFile:
         p.write_text('<svg xmlns="http://www.w3.org/2000/svg"><rect id="a"/></svg>')
         assert parse_svg_file(p).find('.//*[@id="a"]') is not None
 
+    def test_malformed_text_raises_value_error(self) -> None:
+        with pytest.raises(ValueError, match="invalid SVG"):
+            parse_svg("<svg><rect></svg>")
+
     def test_malformed_file_raises_naming_the_path(self, tmp_path: Path) -> None:
         p = tmp_path / "broken.svg"
         p.write_text("<svg><rect></svg>")

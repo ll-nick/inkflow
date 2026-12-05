@@ -40,9 +40,15 @@ def svg_parser() -> etree.XMLParser:
 
 
 def parse_svg(text: str | bytes) -> SvgElement:
-    """Parse an SVG string/bytes into its root element with the hardened parser."""
+    """Parse an SVG string/bytes into its root element with the hardened parser.
+
+    Malformed markup raises ``ValueError``, like `parse_svg_file`.
+    """
     data = text.encode() if isinstance(text, str) else text
-    return etree.fromstring(data, parser=svg_parser())
+    try:
+        return etree.fromstring(data, parser=svg_parser())
+    except etree.XMLSyntaxError as exc:
+        raise ValueError(f"invalid SVG: {exc}") from exc
 
 
 def parse_svg_file(path: Path) -> SvgElement:
