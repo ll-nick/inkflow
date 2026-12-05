@@ -10,6 +10,8 @@ mapfile -t staged < <(git diff --cached --name-only --diff-filter=ACM \
 
 if [ -x ".venv/bin/inkflow" ]; then
     INKFLOW=".venv/bin/inkflow"
+elif [ -x ".venv/Scripts/inkflow.exe" ]; then
+    INKFLOW=".venv/Scripts/inkflow.exe"
 elif command -v inkflow &>/dev/null; then
     INKFLOW="inkflow"
 else
@@ -18,6 +20,6 @@ else
 fi
 
 echo "[inkflow] cleaning staged SVGs..."
-"$INKFLOW" clean "${staged[@]}"
+"$INKFLOW" svg clean "${staged[@]}"
 
 git add "${staged[@]}"
