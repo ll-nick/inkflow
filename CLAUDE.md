@@ -157,13 +157,13 @@ src/
                                function is named after its verb unless that would shadow a
                                builtin used in the module's annotations
     cli/              CLI package (entry point inkflow.cli:main). _common.py holds the
-                               `main` group (an unknown command in `RENAMED_COMMANDS`
-                               fails naming its replacement), shared options, and the
-                               Project helper;
+                               `main` group, shared options, and the Project helper;
                                commands are grouped by area: project.py (init, setup-git,
-                               completion, and a hidden `clean` that older setup-git runs
-                               wrote into hooks and .git/config, forwarding to `svg clean`/
-                               `svg cleaned`; keep it), present.py (serve, build, export), op_commands.py
+                               completion), deprecated.py (hidden commands pointing old
+                               callers at their replacements, incl. the `clean` older
+                               setup-git runs wrote into hooks and .git/config; all of it
+                               goes in `REMOVE_IN`, a test fails once the version reaches
+                               it), present.py (serve, build, export), op_commands.py
                                (commands generated from the op registry: every file command;
                                `command_group` is the shared noun group hand-written commands
                                attach to), deck.py (`deck` group: show), verify.py.

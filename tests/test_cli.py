@@ -12,7 +12,6 @@ import yaml
 from click.testing import CliRunner
 
 from inkflow.cli import main
-from inkflow.cli._common import RENAMED_COMMANDS
 
 ROOT = "<root>"
 FlagsByCommand = dict[str, dict[str, bool]]
@@ -354,53 +353,6 @@ class TestCleanModes:
         ]
         assert printed[0] == printed[1]
         assert '<rect id="box"/>' in printed[0]
-
-
-class TestCleanCompat:
-    """`clean` is what clones set up by an older setup-git still call."""
-
-    def test_hook_form_cleans_and_points_at_setup_git(
-        self, runner: CliRunner, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        monkeypatch.chdir(tmp_path)
-        Path("dirty.svg").write_text(_DIRTY_SVG, encoding="utf-8")
-        result = runner.invoke(main, ["clean", "dirty.svg"])
-        assert result.exit_code == 0
-        assert "inkscape:" not in Path("dirty.svg").read_text(encoding="utf-8")
-        assert "setup-git" in result.stderr
-
-    def test_diff_driver_form_prints_quietly(
-        self, runner: CliRunner, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        monkeypatch.chdir(tmp_path)
-        Path("dirty.svg").write_text(_DIRTY_SVG, encoding="utf-8")
-        result = runner.invoke(main, ["clean", "--stdout", "dirty.svg"])
-        assert result.exit_code == 0
-        assert (
-            result.stdout == runner.invoke(main, ["svg", "cleaned", "dirty.svg"]).stdout
-        )
-        assert result.stderr == ""
-        assert Path("dirty.svg").read_text(encoding="utf-8") == _DIRTY_SVG
-
-    def test_hidden_from_help(self, runner: CliRunner) -> None:
-        assert (
-            "clean" not in runner.invoke(main, ["--help"]).output.split("Commands:")[1]
-        )
-
-
-class TestRenamedCommands:
-    @pytest.mark.parametrize(("old", "new"), RENAMED_COMMANDS.items())
-    def test_names_the_replacement(self, runner: CliRunner, old: str, new: str) -> None:
-        result = runner.invoke(main, [old])
-        assert result.exit_code == 2
-        assert f"it is now 'inkflow {new}'" in result.output
-
-    @pytest.mark.parametrize("new", RENAMED_COMMANDS.values())
-    def test_replacement_exists(self, runner: CliRunner, new: str) -> None:
-        assert runner.invoke(main, [*new.split(), "--help"]).exit_code == 0
-
-    def test_unknown_command_keeps_click_suggestions(self, runner: CliRunner) -> None:
-        assert "Did you mean 'serve'?" in runner.invoke(main, ["serv"]).output
 
 
 class TestSyncCheck:

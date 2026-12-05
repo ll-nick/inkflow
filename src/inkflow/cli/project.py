@@ -34,36 +34,6 @@ def _sync_layout_previews(target: Path) -> None:
     report("Synced", "layout previews for editing")
 
 
-def _svg_command(ctx: click.Context, verb: str) -> click.Command:
-    group = main.get_command(ctx, "svg")
-    command = group.get_command(ctx, verb) if isinstance(group, click.Group) else None
-    if command is None:
-        raise RuntimeError(f"inkflow svg {verb} is not registered")
-    return command
-
-
-@main.command("clean", hidden=True)
-@click.argument("files", nargs=-1, required=True, type=click.Path(path_type=Path))
-@click.option("--stdout", "to_stdout", is_flag=True)
-@click.pass_context
-def clean_compat(ctx: click.Context, files: tuple[Path, ...], to_stdout: bool) -> None:
-    """The name older setup-git runs wrote into each clone's hook and git config.
-
-    .git/config is not versioned, so a clone keeps calling this until its owner
-    re-runs setup-git; removing it would break `git diff` and every SVG commit.
-    """
-    if to_stdout:
-        # The diff driver: a warning here would land in every diff's pager.
-        for file in files:
-            ctx.invoke(_svg_command(ctx, "cleaned"), file=file)
-        return
-    logger.warning(
-        "inkflow clean is deprecated: run `inkflow setup-git` to update "
-        + "this clone's git hooks"
-    )
-    ctx.invoke(_svg_command(ctx, "clean"), files=files)
-
-
 @main.command("init")
 @click.argument("directory", default=".", type=click.Path(path_type=Path))
 @click.option(
