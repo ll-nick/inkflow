@@ -81,18 +81,25 @@ src/
                                synced ancestor does not read as stale forever
     overlay.py        the `Overlay` DSL type (src only). Its own module because both
                                `themes` and `manifest` reference it, same as `Transition`
-    deck_source.py    reads deck.py with stdlib `ast` to map each evaluated slide to
-                               its element in the `slides=[...]` list (`locate_slides` ->
-                               `SlideSource`) and classify it as an `Editability`: literal /
-                               opaque / block / none. Literal `Slide(...)` elements are
-                               anchors matched by exact span against provenance (ast and
-                               `co_positions` share units: 1-based lines, UTF-8 byte
-                               columns); slides between anchors are attributed by counting
+    deck_writer.py    writes deck.py from an evaluated `Deck`: deck edits change the
+                               deck (`dataclasses.replace`), never the source text.
+                               `DeckModule.write` regenerates the body of `main()` and keeps
+                               the rest of the file (custom classes, helpers), except the
+                               first `from inkflow import ...`, which it keeps in step with
+                               the names used. Output is deterministic: one fixed spelling
+                               per class (inkflow export, `animations.X`/`transitions.X`,
+                               own name for a class defined in deck.py), defaults left out,
+                               ruff's layout, `Deck(slides=...)` last. A write is refused
+                               unless the new source evaluates to an equal deck
+                               (`structure`). `is_normalized`: writing back changes
+                               nothing; ops only write normalized decks. deck.py is evaluated under
+                               `DECK_MODULE`, shared with `server.load_deck`
     outline.py        `build_outline` -> `DeckOutline`, the typed model behind
                                `inkflow deck show`; `to_json()` is the read half of the ops
                                API, versioned as `API_VERSION` ("v0"). Values are reported
                                as written (`None` = inherits); layouts outside the project
-                               are named `builtin:x`/`theme:x`, never by install path
+                               are named `builtin:x`/`theme:x`, never by install path.
+                               `normalized` says whether deck edits can write deck.py
     markdown.py       markdown-it-py rendering only: code-fence highlighting, LaTeX math,
                                HTML->well-formed-XML normalization (no inkflow-specific grammar)
     provenance.py     `SourceTracked` mixin (on Deck, Slide, Overlay, TextBox, media, Cue,
@@ -101,8 +108,8 @@ src/
                                attribute, not a dataclass field, so it never reaches
                                equality, repr or `dataclasses.fields()`; serializers must
                                therefore iterate `fields()`, never `vars()`.
-                               `source_location(obj)` reads it; `verify` cites it.
-                               Groundwork for editing deck.py
+                               `source_location(obj)` reads it; `verify` and `deck show`
+                               cite it (`deck.py:57`). Deck edits do not use it
     steps.py          `StepResolver` — the trigger-resolution rule (ON_CLICK/WITH_PREVIOUS/
                                Trigger.at) shared by pipeline.py (the animations=[...] list)
                                and zones.py (markdown reveals)
