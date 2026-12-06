@@ -9,16 +9,8 @@ from rich.markup import escape
 from rich.table import Table
 
 from inkflow.cli._common import Project, deck_option, main, resolve_deck_path
-from inkflow.deck_source import Editability
 from inkflow.logging import console
 from inkflow.outline import API_VERSION, DeckOutline, SlideOutline, build_outline
-
-_EDITABILITY_STYLES = {
-    Editability.LITERAL: "green",
-    Editability.OPAQUE: "yellow",
-    Editability.BLOCK: "yellow",
-    Editability.NONE: "red",
-}
 
 
 @main.group("deck")
@@ -35,13 +27,12 @@ def deck_group() -> None:
     help=f"Print the outline as JSON (API {API_VERSION}) on stdout.",
 )
 def deck_show(deck_path: Path, as_json: bool) -> None:
-    """Describe every slide: id, source, zones, cues and how editable it is.
+    """Describe every slide: id, source, zones and cues.
 
     Hidden slides are included. ZONES lists every zone the composed slide offers,
-    with the filled ones in bold and the default zone underlined. EDIT says how much
-    of the slide tools may change in deck.py: `literal` (a `Slide(...)` written in
-    the list), `opaque` (a helper call or variable, movable as a unit), `block` (part
-    of a `*spread`, movable only as a whole) or `none` (the list is computed).
+    with the filled ones in bold and the default zone underlined. The header says
+    whether deck.py is normalized: deck edits only write a deck.py whose main() is
+    already in the form they write.
 
     A slide that cannot be composed is reported with its error instead of failing
     the command. `--json` prints the same outline as a versioned JSON document.
@@ -57,7 +48,9 @@ def deck_show(deck_path: Path, as_json: bool) -> None:
 def _print_outline(outline: DeckOutline) -> None:
     console.print(
         f"[bold]{escape(outline.title)}[/bold]  [dim]{escape(outline.deck_file)} · "
-        + f"theme {escape(outline.theme)} · {outline.mode}[/dim]"
+        + f"theme {escape(outline.theme)} · {outline.mode} · "
+        + ("normalized" if outline.normalized else "not normalized")
+        + "[/dim]"
     )
     table = Table(box=rich_box.ROUNDED, header_style="bold", show_header=True)
     table.add_column("#", justify="right")
@@ -65,7 +58,6 @@ def _print_outline(outline: DeckOutline) -> None:
     table.add_column("SRC")
     table.add_column("ZONES")
     table.add_column("CUES", justify="right")
-    table.add_column("EDIT")
     table.add_column("DEFINED", style="dim")
     for slide in outline.slides:
         table.add_row(
@@ -74,7 +66,6 @@ def _print_outline(outline: DeckOutline) -> None:
             escape(slide.src),
             _zones_cell(slide),
             str(len(slide.cues)) if slide.cues else "",
-            _editability_cell(slide),
             escape(_defined_cell(slide)),
             style="dim" if not slide.visible else None,
         )
@@ -86,12 +77,6 @@ def _print_outline(outline: DeckOutline) -> None:
             console.print(
                 f"[bold red]error[/bold red]  {escape(label)}  "
                 + f"[red]{escape(error)}[/red]"
-            )
-        if slide.editability.reason is not None:
-            style = _EDITABILITY_STYLES[slide.editability.level]
-            console.print(
-                f"[{style}]{slide.editability.level}[/{style}]  {escape(label)}  "
-                + f"[dim]{escape(slide.editability.reason)}[/dim]"
             )
 
 
@@ -107,12 +92,6 @@ def _zones_cell(slide: SlideOutline) -> str:
             style += " underline"
         parts.append(f"[{style}]{escape(zone)}[/{style}]")
     return ", ".join(parts)
-
-
-def _editability_cell(slide: SlideOutline) -> str:
-    level = slide.editability.level
-    style = _EDITABILITY_STYLES[level]
-    return f"[{style}]{level}[/{style}]"
 
 
 def _defined_cell(slide: SlideOutline) -> str:

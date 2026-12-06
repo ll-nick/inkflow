@@ -425,7 +425,7 @@ class TestDeckShow:
         result = runner.invoke(main, ["deck", "show"])
         assert result.exit_code == 0
         assert "slides/01.svg" in result.output
-        assert "literal" in result.output
+        assert "· normalized" in result.output
 
     @pytest.mark.usefixtures("project")
     def test_json_goes_to_stdout(self, runner: CliRunner) -> None:

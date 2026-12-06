@@ -7,7 +7,7 @@ from typing import cast
 
 import pytest
 
-from inkflow.deck_source import Editability
+from inkflow.deck_writer import DeckModule
 from inkflow.outline import (
     API_VERSION,
     ContentKind,
@@ -79,6 +79,16 @@ class TestDeckLevel:
         assert outline.transition is None
         assert outline.overlays is None
 
+    def test_normalized_once_main_is_in_written_form(
+        self, outline: DeckOutline, tmp_path: Path
+    ) -> None:
+        deck_path = tmp_path / "deck.py"
+        module = DeckModule.load(deck_path)
+        _ = deck_path.write_text(module.write(module.deck), encoding="utf-8")
+
+        assert not outline.normalized
+        assert build_outline(load_deck(deck_path), tmp_path, deck_path).normalized
+
     def test_json_round_trips(self, outline: DeckOutline) -> None:
         document = outline.to_json()
 
@@ -121,13 +131,11 @@ class TestVisibleSlide:
         assert fade.defined_at is not None
         assert (fade.defined_at.path, fade.defined_at.line) == ("deck.py", 13)
 
-    def test_location_and_editability(self, outline: DeckOutline) -> None:
+    def test_location(self, outline: DeckOutline) -> None:
         slide = _slide(outline, 0)
 
         assert slide.defined_at is not None
         assert (slide.defined_at.line, slide.defined_at.end_line) == (8, 14)
-        assert slide.editability.level == Editability.LITERAL
-        assert slide.editability.element == slide.defined_at
 
 
 class TestHiddenAndBrokenSlides:

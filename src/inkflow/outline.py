@@ -17,7 +17,7 @@ from lxml import etree
 
 from inkflow.animations import Cue
 from inkflow.assets import AssetRoots, AssetSource
-from inkflow.deck_source import Editability, SlideSource, locate_slides
+from inkflow.deck_writer import DeckModule
 from inkflow.enums import FrameTarget
 from inkflow.layout import (
     SLIDE_NUMBER_ZONE_IDS,
@@ -107,14 +107,6 @@ class ZonesOutline:
 
 
 @dataclass(frozen=True)
-class EditabilityOutline:
-    level: Editability
-    reason: str | None
-    element: SourceSpan | None
-    """The list element in ``deck.py`` the slide belongs to."""
-
-
-@dataclass(frozen=True)
 class SlideOutline:
     index: int
     """Position in ``Deck.slides``, hidden slides included (0-based)."""
@@ -137,7 +129,6 @@ class SlideOutline:
     """``None`` when the slide's SVG could not be composed (see ``errors``)."""
     cues: list[CueOutline]
     defined_at: SourceSpan | None
-    editability: EditabilityOutline
     errors: list[str]
 
 
@@ -147,6 +138,9 @@ class DeckOutline:
     project_dir: str
     """Absolute; every other path is relative to it when inside it."""
     deck_file: str
+    normalized: bool
+    """Whether deck edits can write ``deck.py``: writing the deck back as ops do
+    leaves the file unchanged."""
     title: str
     theme: str
     mode: str
@@ -163,14 +157,11 @@ def build_outline(deck: Deck, project_dir: Path, deck_path: Path) -> DeckOutline
     deck_path = deck_path.resolve()
     visible = [slide for slide in deck.slides if slide.visible]
     presenter_ids = dict(zip(map(id, visible), slide_ids(visible), strict=True))
-    sources = locate_slides(deck, deck_path)
 
     outliner = _SlideOutliner.create(deck, project_dir)
     slides: list[SlideOutline] = []
     number = 0
-    for index, (slide, slide_source) in enumerate(
-        zip(deck.slides, sources, strict=True)
-    ):
+    for index, slide in enumerate(deck.slides):
         if slide.visible:
             number += 1
         slides.append(
@@ -179,7 +170,6 @@ def build_outline(deck: Deck, project_dir: Path, deck_path: Path) -> DeckOutline
                 index,
                 number if slide.visible else None,
                 presenter_ids.get(id(slide), slide.id),
-                slide_source,
             )
         )
 
@@ -187,6 +177,9 @@ def build_outline(deck: Deck, project_dir: Path, deck_path: Path) -> DeckOutline
         api=API_VERSION,
         project_dir=project_dir.as_posix(),
         deck_file=_display_path(deck_path, project_dir),
+        normalized=DeckModule(
+            deck_path, deck_path.read_text("utf-8"), deck
+        ).is_normalized,
         title=resolve_deck_title(deck, project_dir),
         theme=deck.theme.name,
         mode=deck.effective_mode,
@@ -225,7 +218,6 @@ class _SlideOutliner:
         index: int,
         number: int | None,
         slide_id: str | None,
-        slide_source: SlideSource,
     ) -> SlideOutline:
         errors: list[str] = []
         parsed = self._parsed_markdown(slide, errors)
@@ -247,11 +239,6 @@ class _SlideOutliner:
             zones=zones,
             cues=[self._cue_outline(cue) for cue in slide.animations],
             defined_at=self._span(source_location(slide)),
-            editability=EditabilityOutline(
-                level=slide_source.editability,
-                reason=slide_source.reason,
-                element=self._span(slide_source.element),
-            ),
             errors=errors,
         )
 
