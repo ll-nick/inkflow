@@ -2,7 +2,10 @@
 from __future__ import annotations
 
 import dataclasses
+import subprocess
+import sys
 import textwrap
+from pathlib import Path
 
 import pytest
 
@@ -20,6 +23,7 @@ from inkflow import (
 )
 from inkflow.deck_writer import (
     DECK_MODULE,
+    DeckModule,
     Import,
     RenderedDeck,
     WriteError,
@@ -212,3 +216,219 @@ class TestSpelling:
     def test_a_number_python_cannot_write_is_refused(self) -> None:
         with pytest.raises(WriteError, match="inf"):
             _ = render_return(Deck(transition=transitions.Fade(float("inf"))), "")
+
+
+_REPO = Path(__file__).resolve().parent.parent
+_DECKS = [_REPO / "demo" / "deck.py", *sorted((_REPO / "tests" / "decks").glob("*.py"))]
+
+
+def _module(tmp_path: Path, source: str) -> DeckModule:
+    path = tmp_path / "deck.py"
+    _ = path.write_text(textwrap.dedent(source), encoding="utf-8")
+    return DeckModule.load(path)
+
+
+def _ruff_format(source: str) -> str:
+    command = [sys.executable, "-m", "ruff", "format", "--stdin-filename", "deck.py"]
+    # Bytes, not text=True: text mode would encode in the locale's codec on Windows.
+    result = subprocess.run(
+        [*command, "-"], input=source.encode("utf-8"), capture_output=True, check=True
+    )
+    return result.stdout.decode("utf-8")
+
+
+_NORMALIZED = '''\
+    """A normalized deck."""
+
+    from dataclasses import dataclass
+
+    from inkflow import Deck, Slide, Transition, transitions
+
+
+    # Comments outside main() are the author's and stay.
+    @dataclass
+    class Flip(Transition):
+        axis: str = "horizontal"
+
+
+    def main() -> Deck:
+        return Deck(
+            title="Talk",
+            slides=[
+                Slide("cover", title="Hello"),
+                Slide("content", md="intro.md", transition=transitions.Crossfade()),
+                Slide("end", transition=Flip()),
+            ],
+        )
+    '''
+
+
+class TestModule:
+    @pytest.mark.parametrize("path", _DECKS, ids=[path.stem for path in _DECKS])
+    def test_every_deck_writes_as_an_equal_normalized_deck(
+        self, path: Path, tmp_path: Path
+    ) -> None:
+        original = DeckModule.load(path)
+        written = original.write(original.deck)
+        _ = (tmp_path / "deck.py").write_text(written, encoding="utf-8")
+
+        module = DeckModule.load(tmp_path / "deck.py")
+
+        assert structure(module.deck) == structure(original.deck)
+        assert module.is_normalized
+        assert _ruff_format(written) == written
+
+    def test_a_normalized_deck_comes_back_byte_for_byte(self, tmp_path: Path) -> None:
+        module = _module(tmp_path, _NORMALIZED)
+
+        assert module.is_normalized
+        assert module.write(module.deck) == module.source
+
+    def test_a_computed_main_is_written_out_and_not_normalized(
+        self, tmp_path: Path
+    ) -> None:
+        module = _module(
+            tmp_path,
+            """\
+            from inkflow import Deck, Slide
+
+
+            def main() -> Deck:
+                \"\"\"The talk.\"\"\"
+                # Built in a loop.
+                names = ("a", "b")
+                return Deck(slides=[Slide(name) for name in names])
+            """,
+        )
+
+        assert not module.is_normalized
+        assert module.write(module.deck).endswith(
+            '    """The talk."""\n    return Deck(slides=[Slide("a"), Slide("b")])\n'
+        )
+
+    def test_edits_rewrite_only_main(self, tmp_path: Path) -> None:
+        module = _module(tmp_path, _NORMALIZED)
+        cover, content, end = module.deck.slides
+        moved = dataclasses.replace(
+            content, transition=transitions.Push(direction=Direction.UP)
+        )
+        deck = dataclasses.replace(module.deck, slides=[moved, cover, end], title=None)
+
+        written = module.write(deck)
+
+        prelude, main = written.split("def main", 1)
+        assert prelude == textwrap.dedent(_NORMALIZED).split("def main", 1)[0].replace(
+            "from inkflow import Deck, Slide, Transition, transitions",
+            "from inkflow import Deck, Direction, Slide, Transition, transitions",
+        )
+        assert "def main" + main == textwrap.dedent(
+            """\
+            def main() -> Deck:
+                return Deck(
+                    slides=[
+                        Slide(
+                            "content",
+                            md="intro.md",
+                            transition=transitions.Push(direction=Direction.UP),
+                        ),
+                        Slide("cover", title="Hello"),
+                        Slide("end", transition=Flip()),
+                    ]
+                )
+            """
+        )
+
+    def test_a_write_that_does_not_evaluate_back_is_refused(
+        self, tmp_path: Path
+    ) -> None:
+        module = _module(
+            tmp_path,
+            """\
+            from dataclasses import dataclass
+
+            from inkflow import Deck, Transition
+
+
+            @dataclass
+            class Slower(Transition):
+                def __post_init__(self) -> None:
+                    self.duration *= 2
+
+
+            def main() -> Deck:
+                return Deck(transition=Slower())
+            """,
+        )
+
+        with pytest.raises(WriteError, match="does not evaluate to the same deck"):
+            _ = module.write(module.deck)
+
+
+class TestImports:
+    def test_unused_inkflow_names_go_and_needed_ones_come(self, tmp_path: Path) -> None:
+        module = _module(
+            tmp_path,
+            """\
+            from inkflow import Deck, Inline, Slide, animations
+
+
+            # Used outside main(), so it stays imported.
+            CUES = animations
+
+
+            def main() -> Deck:
+                return Deck(slides=[Slide("a", md=Inline("x"))])
+            """,
+        )
+        deck = Deck(slides=[Slide("a", transition=transitions.Cut())])
+
+        written = module.write(deck)
+
+        assert written.startswith(
+            "from inkflow import Deck, Slide, animations, transitions\n"
+        )
+
+    def test_an_import_is_added_when_inkflow_is_not_imported_by_name(
+        self, tmp_path: Path
+    ) -> None:
+        module = _module(
+            tmp_path,
+            """\
+            \"\"\"Docstring.\"\"\"
+
+            import inkflow
+
+
+            def main() -> inkflow.Deck:
+                return inkflow.Deck()
+            """,
+        )
+
+        assert module.write(Deck(slides=[Slide("a")])) == textwrap.dedent(
+            """\
+            \"\"\"Docstring.\"\"\"
+
+            import inkflow
+            from inkflow import Deck, Slide
+
+
+            def main() -> inkflow.Deck:
+                return Deck(slides=[Slide("a")])
+            """
+        )
+
+    def test_a_class_from_another_package_is_imported(self, tmp_path: Path) -> None:
+        module = _module(
+            tmp_path,
+            """\
+            from inkflow import Deck
+
+
+            def main() -> Deck:
+                return Deck()
+            """,
+        )
+
+        written = module.write(Deck(transition=External()))
+
+        assert f"from {__name__} import External\n" in written

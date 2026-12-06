@@ -27,6 +27,7 @@ from websockets.asyncio.server import ServerConnection
 from websockets.asyncio.server import serve as ws_serve
 
 from inkflow.assets import MIME_TYPES, AssetRoots
+from inkflow.deck_writer import DECK_MODULE
 from inkflow.edit import (
     NO_EDIT_COMMANDS,
     EditCommands,
@@ -83,7 +84,7 @@ _state: State = {
 
 
 def load_deck(deck_path: Path) -> Deck:
-    spec = importlib.util.spec_from_file_location("_inkflow_deck", deck_path)
+    spec = importlib.util.spec_from_file_location(DECK_MODULE, deck_path)
     if spec is None or spec.loader is None:
         raise ImportError(f"Cannot load module from {deck_path}")
     mod = importlib.util.module_from_spec(spec)

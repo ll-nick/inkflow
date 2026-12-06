@@ -3,18 +3,28 @@
 Ops edit the evaluated deck, not its source, and the writer regenerates the body of
 ``main()`` from the result. The body depends only on the deck: every class has one
 fixed spelling, and the layout is the one ruff's formatter produces, so writing the
-same deck twice gives the same text.
+same deck twice gives the same text. Everything outside ``main()`` stays as written,
+except the first ``from inkflow import ...``, which the writer keeps in step with
+the names the module uses.
+
+A deck is *normalized* when writing it back leaves ``deck.py`` unchanged: ``main()``
+is already in the one form the writer produces. Hand edits that keep that form keep
+the deck normalized. Writing a deck that is not loses whatever ``main()`` held beyond
+the deck (comments, helper calls, loops), which is why ops only write normalized
+decks.
 """
 
 from __future__ import annotations
 
+import ast
 import dataclasses
 import enum
 import math
 import sys
 import types
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from pathlib import Path
 from typing import TYPE_CHECKING, TypeAlias, cast
 
 import inkflow
@@ -24,7 +34,16 @@ from inkflow.manifest import Deck, Inline
 if TYPE_CHECKING:
     from _typeshed import DataclassInstance
 
-__all__ = ["DECK_MODULE", "Import", "RenderedDeck", "WriteError", "render_return"]
+__all__ = [
+    "DECK_MODULE",
+    "DeckModule",
+    "Import",
+    "RenderedDeck",
+    "WriteError",
+    "evaluate",
+    "render_return",
+    "structure",
+]
 
 DECK_MODULE = "_inkflow_deck"
 """The module name ``deck.py`` is evaluated under; its own classes carry it."""
@@ -348,3 +367,164 @@ class _Renderer:
         if cast("dict[str, object]", getattr(value, "__dict__", {})):
             raise WriteError(f"cannot write the {type(value).__qualname__} instance")
         return _Atom(self._spell(type(value)) + "()")
+
+
+# ── Module ─────────────────────────────────────────────────────────────────────
+
+
+def evaluate(source: str, path: Path) -> Deck:
+    """The deck ``source`` evaluates to, run as ``path`` under `DECK_MODULE`."""
+    module = types.ModuleType(DECK_MODULE)
+    module.__file__ = str(path)
+    previous = sys.modules.get(DECK_MODULE)
+    # dataclasses looks the defining module up in sys.modules.
+    sys.modules[DECK_MODULE] = module
+    try:
+        exec(compile(source, str(path), "exec"), module.__dict__)
+        main = cast("Callable[[], object] | None", module.__dict__.get("main"))
+        if main is None:
+            raise WriteError(f"{path.name} must define a main() -> Deck function")
+        deck = main()
+    finally:
+        if previous is None:
+            del sys.modules[DECK_MODULE]
+        else:
+            sys.modules[DECK_MODULE] = previous
+    if not isinstance(deck, Deck):
+        raise WriteError("main() must return a Deck")
+    return deck
+
+
+def _main_function(tree: ast.Module) -> ast.FunctionDef:
+    for statement in tree.body:
+        if isinstance(statement, ast.FunctionDef) and statement.name == "main":
+            return statement
+    raise WriteError("deck.py must define main() at the top level")
+
+
+def _is_docstring(statement: ast.stmt) -> bool:
+    return (
+        isinstance(statement, ast.Expr)
+        and isinstance(statement.value, ast.Constant)
+        and isinstance(statement.value.value, str)
+    )
+
+
+def _with_body(source: str, deck: Deck) -> tuple[str, frozenset[Import]]:
+    """``source`` with ``main()`` returning ``deck``, keeping its docstring."""
+    main = _main_function(ast.parse(source))
+    lines = source.splitlines(keepends=True)
+    first = main.body[0]
+    if _is_docstring(first) and len(main.body) > 1:
+        start = cast("int", first.end_lineno)
+    else:
+        start = first.lineno - 1
+    end = cast("int", main.end_lineno)
+    rendered = render_return(deck, " " * main.col_offset + INDENT)
+    body = [line + "\n" for line in rendered.lines]
+    return "".join([*lines[:start], *body, *lines[end:]]), rendered.imports
+
+
+def _import_order(name: str) -> tuple[int, str]:
+    """Constants, then classes, then the rest, as ruff's import sorting orders them."""
+    if name.isupper() and len(name) > 1:
+        return (0, name)
+    return (1 if name[0].isupper() else 2, name)
+
+
+def _import_lines(module: str, names: set[str]) -> list[str]:
+    ordered = sorted(names, key=_import_order)
+    flat = f"from {module} import " + ", ".join(ordered)
+    if len(flat) <= LINE_WIDTH:
+        return [flat + "\n"]
+    return [
+        f"from {module} import (\n",
+        *(f"{INDENT}{name},\n" for name in ordered),
+        ")\n",
+    ]
+
+
+def _is_owned(statement: ast.stmt) -> bool:
+    """The ``from inkflow import ...`` the writer maintains (no aliases)."""
+    return (
+        isinstance(statement, ast.ImportFrom)
+        and statement.module == "inkflow"
+        and statement.level == 0
+        and all(alias.asname is None for alias in statement.names)
+    )
+
+
+def _with_imports(source: str, needed: frozenset[Import]) -> str:
+    """``source`` importing what ``needed`` names, without inkflow names it no longer
+    uses."""
+    tree = ast.parse(source)
+    lines = source.splitlines(keepends=True)
+    used = {node.id for node in ast.walk(tree) if isinstance(node, ast.Name)}
+    owned: ast.ImportFrom | None = None
+    bound: set[str] = set()
+    insert_at = 0
+    for statement in tree.body:
+        if owned is None and _is_owned(statement):
+            owned = cast("ast.ImportFrom", statement)
+        elif isinstance(statement, (ast.Import, ast.ImportFrom)):
+            bound.update(
+                (alias.asname or alias.name).split(".")[0] for alias in statement.names
+            )
+        if isinstance(statement, (ast.Import, ast.ImportFrom)) or (
+            statement is tree.body[0] and _is_docstring(statement)
+        ):
+            insert_at = cast("int", statement.end_lineno)
+    added = [
+        line
+        for item in sorted(needed)
+        if item.module != "inkflow" and item.name not in bound
+        for line in _import_lines(item.module, {item.name})
+    ]
+    names = {item.name for item in needed if item.module == "inkflow"} - bound
+    if owned is not None:
+        names |= {alias.name for alias in owned.names if alias.name in used}
+        start, end = owned.lineno - 1, cast("int", owned.end_lineno)
+        replacement = _import_lines("inkflow", names) if names else []
+        lines[start:end] = replacement
+        if start < insert_at:
+            insert_at += len(replacement) - (end - start)
+    elif names:
+        added = [*_import_lines("inkflow", names), *added]
+    lines[insert_at:insert_at] = added
+    return "".join(lines)
+
+
+@dataclass(frozen=True)
+class DeckModule:
+    """A ``deck.py``: its source and the deck it evaluates to."""
+
+    path: Path
+    source: str
+    deck: Deck
+
+    @classmethod
+    def load(cls, path: Path) -> DeckModule:
+        source = path.read_text(encoding="utf-8")
+        return cls(path, source, evaluate(source, path))
+
+    @property
+    def is_normalized(self) -> bool:
+        """Whether writing the deck back leaves ``deck.py`` unchanged."""
+        try:
+            return self._source_for(self.deck) == self.source
+        except WriteError:
+            return False
+
+    def write(self, deck: Deck) -> str:
+        """The source of ``deck.py`` with ``main()`` returning ``deck``.
+
+        Raises `WriteError` when the new source would not evaluate to ``deck``.
+        """
+        written = self._source_for(deck)
+        if structure(evaluate(written, self.path)) != structure(deck):
+            raise WriteError("the written deck.py does not evaluate to the same deck")
+        return written
+
+    def _source_for(self, deck: Deck) -> str:
+        with_body, needed = _with_body(self.source, deck)
+        return _with_imports(with_body, needed)
