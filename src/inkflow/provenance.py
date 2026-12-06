@@ -1,10 +1,9 @@
 """Where each deck object was constructed.
 
-Evaluating ``deck.py`` says *what* the deck is; editing it needs to know *where* a
-given slide or cue was written. `SourceTracked` records the call site of every
-instance, so an evaluated object maps back to the exact ``Slide(...)`` expression
-that produced it — and several objects sharing one call site reveal a loop or
-helper rather than a literal.
+Evaluating ``deck.py`` says *what* the deck is, not *where* a given slide or cue was
+written. `SourceTracked` records the call site of every instance, so a message can
+point at the ``Slide(...)`` expression behind a slide (``deck.py:57``), and a tool
+can jump to it.
 """
 
 from __future__ import annotations
