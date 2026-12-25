@@ -71,6 +71,10 @@ packages = ["src/inkflow"]
 artifacts = ["src/inkflow/theme/**", "src/inkflow/templates/**"]
 exclude = ["src/inkflow/theme/showcase/**", "src/inkflow/theme/**/__pycache__/**"]
 
+[tool.pytest.ini_options]
+addopts = "-m 'not browser'"
+markers = ["browser: needs a Chromium-based browser, run with `mise run test-browser`"]
+
 [tool.pyright]
 reportUnusedCallResult = "none"
 reportMissingTypeStubs = "none"

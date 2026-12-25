@@ -1,8 +1,8 @@
 """Compilation smoke test for the feature-test decks under tests/decks/.
 
 Each deck is built via the static HTML export (pure Python, no browser). This
-catches deck-loading / pipeline / manifest regressions automatically; visual
-correctness (e.g. transition smoothness) stays a manual ``inkflow serve`` check.
+catches deck-loading / pipeline / manifest regressions; ``tests/browser`` checks how
+the decks behave in a browser.
 """
 
 from pathlib import Path

@@ -30,6 +30,11 @@ run = "uv lock --check"
 [tasks.test]
 run = "uv run pytest"
 
+[tasks.test-browser]
+# The page under test is made of the committed bundles, not of src/ts.
+depends = ["bundle"]
+run = "uv run pytest tests/browser -m browser"
+
 [tasks.lint-js]
 depends = ["install-js"]
 run = "pnpm exec biome check ."
