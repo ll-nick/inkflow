@@ -46,6 +46,10 @@ class Key(StrEnum):
     ADVANCE = "ArrowRight"
     RETREAT = "ArrowLeft"
 
+    @property
+    def opposite(self) -> Key:
+        return Key.RETREAT if self is Key.ADVANCE else Key.ADVANCE
+
 
 _VIRTUAL_KEY_CODES = {Key.ADVANCE: 39, Key.RETREAT: 37}
 
@@ -81,6 +85,10 @@ class Presenter:
         """Change the URL's fragment in place, like following a link to a slide."""
         self.tab.evaluate(f"location.hash = {json.dumps(position.fragment)}")
         self.settle()
+
+    def play(self, duration_ms: float) -> None:
+        """Let animations run for a while, leaving them in flight."""
+        self.tab.evaluate(f"inkflowProbe.play({_FRAME_MS}, {duration_ms})")
 
     def settle(self) -> float:
         """Run every animation to its end and return how many milliseconds it took."""
