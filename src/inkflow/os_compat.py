@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import os
 import signal
+import subprocess
 import sys
 import threading
 import time
@@ -116,6 +118,31 @@ def install_shutdown_handler(
         loop.remove_signal_handler(signal.SIGTERM)
 
     return _uninstall
+
+
+# ── Process trees ───────────────────────────────────────────────────────────────
+
+
+def kill_process_tree(process: subprocess.Popen[str]) -> None:
+    """Kill ``process`` and everything it started, then reap it.
+
+    The process must have been started with ``start_new_session=True``. Killing only
+    the process itself is not enough for a launcher script, such as one wrapping
+    ``flatpak run``: the program it launched would keep running.
+    """
+    if sys.platform == "win32":
+        if process.poll() is None:
+            subprocess.run(
+                ["taskkill", "/T", "/F", "/PID", str(process.pid)],
+                capture_output=True,
+                check=False,
+            )
+    else:
+        # The group can outlive its leader, so signal it even if the leader is gone.
+        # macOS answers EPERM for a group that only has unreaped members left.
+        with contextlib.suppress(ProcessLookupError, PermissionError):
+            os.killpg(process.pid, signal.SIGKILL)
+    process.wait()
 
 
 # ── Venv layout ──────────────────────────────────────────────────────────────────
