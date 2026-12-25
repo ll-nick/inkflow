@@ -26,6 +26,8 @@ Only `cut` and `morph` implement the `Transition` interface directly.
   and when a newer load replaces one parked behind the camera's zoom-out ease.
   Cleanup that must always happen does not belong there.
 - **Going backward uses the outgoing slide's transition**, so it plays in reverse.
+- **A reversal that ends on the outgoing slide mounts its authored markup again.**
+  The snapshot it animated has the step baked in, which later steps cannot undo.
 - **Layers are divs around the SVG.**
   Percentage CSS transforms on an SVG element resolve in user units, not CSS pixels.
 - **Defaults for easing, direction, amount and colour come from the Python class**, which always sends them.

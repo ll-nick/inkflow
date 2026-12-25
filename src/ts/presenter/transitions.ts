@@ -126,6 +126,18 @@ export function inflightDirection(): "forward" | "backward" | null {
     return liveParams.reverse ? "backward" : "forward";
 }
 
+// The slide element most recently rendered from its authored markup.
+let mountedSlide: Element | null = null;
+
+// Render the current slide into the stage, replacing whatever is there.
+function mountSlide(): void {
+    stage.innerHTML = state.slides.length
+        ? state.slides[state.slideIndex].svg
+        : '<p style="color:var(--accent);padding:2rem">No slides.</p>';
+    mountedSlide = stage.firstElementChild;
+    fitSlideToStage(mountedSlide);
+}
+
 // Finish the in-flight transition immediately: stop its animation, fire its
 // callback, and render the destination slide cleanly at the current step. The
 // state (slideIndex, step) is already settled, so this only collapses the visual.
@@ -133,10 +145,7 @@ export function inflightDirection(): "forward" | "backward" | null {
 // (morph's soft-cancel); for layer transitions it just repaints identical content.
 export function snapInflight(): void {
     cancelInflight(true);
-    stage.innerHTML = state.slides.length
-        ? state.slides[state.slideIndex].svg
-        : '<p style="color:var(--accent);padding:2rem">No slides.</p>';
-    fitSlideToStage(stage.firstElementChild);
+    mountSlide();
     applyCurrentStepInstant();
     updateStatus();
 }
@@ -532,8 +541,8 @@ function loadSlideBody(
 
     // Reconcile the visual + status with whatever content is now in the stage:
     // land the current step and sync the status bar + URL. swap() runs this after
-    // writing fresh innerHTML; the reverse() path runs it after reverse() restores
-    // the destination DOM, so both routes leave the DOM, the step, and the URL
+    // writing fresh innerHTML; the reverse() path runs it once the destination slide is
+    // back in the stage, so both routes leave the DOM, the step, and the URL
     // consistent. (maxStep is data-derived, so it needs no cache invalidation here.)
     const settleContent = () => {
         applyCurrentStepInstant();
@@ -549,10 +558,7 @@ function loadSlideBody(
         : settleContent;
 
     const swap = () => {
-        stage.innerHTML = state.slides.length
-            ? state.slides[state.slideIndex].svg
-            : '<p style="color:var(--accent);padding:2rem">No slides.</p>';
-        fitSlideToStage(stage.firstElementChild);
+        mountSlide();
         initialLand();
     };
 
@@ -598,11 +604,14 @@ function loadSlideBody(
 
         inst.reverse!({ stage, params, signal: newCtrl.signal })
             .then(() => {
-                // reverse() restored the destination DOM into the stage but never
-                // went through swap(), so run the same settle sequence here to
-                // re-apply the step and sync the status bar + URL with the
-                // destination slide.
-                if (!newCtrl.signal.aborted) settleContent();
+                // Reversing all the way back leaves a snapshot of the outgoing slide in
+                // the stage. Its step state is baked into inline styles and its
+                // viewBox, where later steps could not undo it, so mount the
+                // authored slide instead.
+                if (!newCtrl.signal.aborted) {
+                    if (stage.firstElementChild !== mountedSlide) mountSlide();
+                    settleContent();
+                }
                 settle(true);
             })
             .catch((error) => {
