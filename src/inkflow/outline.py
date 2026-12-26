@@ -30,6 +30,7 @@ from inkflow.manifest import Content, Deck, Inline, Slide
 from inkflow.overlay import Overlay
 from inkflow.pipeline import (
     SlideSvg,
+    duplicate_id_errors,
     infer_slide_title,
     resolve_overlay_chains,
     resolve_slide_src,
@@ -112,8 +113,8 @@ class SlideOutline:
     """Position in ``Deck.slides``, hidden slides included (0-based)."""
     number: int | None
     """Presentation number (1-based); ``None`` for a hidden slide."""
-    id: str | None
-    """The presenter's id; for a hidden slide only an explicit ``id=``."""
+    id: str
+    """Explicit or inferred. Unique unless ``errors`` reports a duplicate ``id=``."""
     title: str
     visible: bool
     src: str
@@ -155,13 +156,13 @@ class DeckOutline:
 def build_outline(deck: Deck, project_dir: Path, deck_path: Path) -> DeckOutline:
     project_dir = project_dir.resolve()
     deck_path = deck_path.resolve()
-    visible = [slide for slide in deck.slides if slide.visible]
-    presenter_ids = dict(zip(map(id, visible), slide_ids(visible), strict=True))
+    id_errors = duplicate_id_errors(deck.slides, project_dir)
 
     outliner = _SlideOutliner.create(deck, project_dir)
     slides: list[SlideOutline] = []
     number = 0
-    for index, slide in enumerate(deck.slides):
+    ids = slide_ids(deck.slides)
+    for index, (slide, slide_id) in enumerate(zip(deck.slides, ids, strict=True)):
         if slide.visible:
             number += 1
         slides.append(
@@ -169,7 +170,8 @@ def build_outline(deck: Deck, project_dir: Path, deck_path: Path) -> DeckOutline
                 slide,
                 index,
                 number if slide.visible else None,
-                presenter_ids.get(id(slide), slide.id),
+                slide_id,
+                id_errors.get(slide_id),
             )
         )
 
@@ -217,12 +219,13 @@ class _SlideOutliner:
         slide: Slide,
         index: int,
         number: int | None,
-        slide_id: str | None,
+        slide_id: str,
+        id_error: str | None,
     ) -> SlideOutline:
-        errors: list[str] = []
+        errors: list[str] = [id_error] if id_error is not None else []
         parsed = self._parsed_markdown(slide, errors)
         path, parents, zones = self._composition(slide, parsed, errors)
-        title = infer_slide_title(slide, slide_id or Path(slide.src).stem, parsed)
+        title = infer_slide_title(slide, slide_id, parsed)
         return SlideOutline(
             index=index,
             number=number,

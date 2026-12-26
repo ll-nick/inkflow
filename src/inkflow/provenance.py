@@ -14,7 +14,7 @@ from pathlib import Path
 from types import FrameType
 from typing import Self
 
-__all__ = ["SourceLocation", "SourceTracked", "source_location"]
+__all__ = ["SourceLocation", "SourceTracked", "source_location", "written_at"]
 
 # Namespaced: user subclasses of Animation/Transition add their own fields, and this
 # attribute must never collide with one of them.
@@ -86,3 +86,9 @@ def source_location(obj: object) -> SourceLocation | None:
     """Where ``obj`` was constructed, or ``None`` if that was not recorded."""
     location = getattr(obj, _ATTRIBUTE, None)
     return location if isinstance(location, SourceLocation) else None
+
+
+def written_at(obj: object, project_dir: Path) -> str:
+    """`` (deck.py:57)`` for an object whose construction site is known, else ``""``."""
+    location = source_location(obj)
+    return f" ({location.describe(project_dir)})" if location is not None else ""

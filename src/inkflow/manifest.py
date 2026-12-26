@@ -190,8 +190,9 @@ class Slide(SourceTracked):
     pin to one of those directly."""
     id: str | None = None
     """Stable identifier, used as the ``slide:`` link target. Auto-inferred from the
-    ``.md`` filename stem or the ``src`` stem when unset. Must be unique across the
-    deck; collisions are resolved by appending ``-2``, ``-3``, …"""
+    ``.md`` filename stem or the ``src`` stem when unset, with ``-2``, ``-3``, …
+    appended if another slide already has that id. Setting the same ``id`` on two
+    slides is an error, even if one of them is hidden."""
     md: Content = None
     """Path to a ``.md`` file, or ``Inline("...")`` for inline Markdown. Content is
     routed into ``src``'s zones, if it defines any."""

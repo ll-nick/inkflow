@@ -8,6 +8,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from dataclasses import fields as dataclass_fields
 from functools import cache
+from itertools import count
 from pathlib import Path
 from typing import NamedTuple, TypedDict, cast
 
@@ -38,6 +39,7 @@ from inkflow.manifest import (
     Video,
 )
 from inkflow.overlay import Overlay
+from inkflow.provenance import written_at
 from inkflow.steps import StepResolver
 from inkflow.svg import compose_overlays, compose_with_ancestors, duplicate_zone_ids
 from inkflow.svgio import SvgElement, serialize_svg
@@ -75,22 +77,44 @@ def _infer_slide_id(slide: Slide) -> str:
     return src.stem if src.suffix else slide.src.replace("/", "-").replace(":", "-")
 
 
-def _deduplicate_ids(raw_ids: list[str]) -> list[str]:
-    seen: dict[str, int] = {}
+def slide_ids(slides: Sequence[Slide]) -> list[str]:
+    """The id of each slide, given every slide of the deck, hidden ones included.
+
+    An explicit ``id=`` is kept as written. An inferred id that is already in use gets
+    a suffix, which never takes a name that belongs to another slide.
+    """
+    names = [_infer_slide_id(slide) for slide in slides]
+    in_use = {slide.id for slide in slides if slide.id}
+    reserved = set(names)
     result: list[str] = []
-    for raw in raw_ids:
-        if raw not in seen:
-            seen[raw] = 1
-            result.append(raw)
-        else:
-            seen[raw] += 1
-            result.append(f"{raw}-{seen[raw]}")
+    for slide, name in zip(slides, names, strict=True):
+        slide_id = name
+        if not slide.id and name in in_use:
+            candidates = (f"{name}-{suffix}" for suffix in count(2))
+            slide_id = next(c for c in candidates if c not in reserved)
+            reserved.add(slide_id)
+        in_use.add(slide_id)
+        result.append(slide_id)
     return result
 
 
-def slide_ids(visible_slides: Sequence[Slide]) -> list[str]:
-    """The presenter's id for each visible slide, deduplicated in deck order."""
-    return _deduplicate_ids([_infer_slide_id(slide) for slide in visible_slides])
+def duplicate_id_errors(slides: Sequence[Slide], project_dir: Path) -> dict[str, str]:
+    """A message for each explicit ``id=`` that several slides set, by that id."""
+    slides_by_id: dict[str, list[Slide]] = {}
+    for slide in slides:
+        if slide.id:
+            slides_by_id.setdefault(slide.id, []).append(slide)
+    return {
+        slide_id: f"duplicate id {slide_id!r}: "
+        + ", ".join(
+            ("" if slide.visible else "hidden ")
+            + slide.src
+            + written_at(slide, project_dir)
+            for slide in sharing
+        )
+        for slide_id, sharing in slides_by_id.items()
+        if len(sharing) > 1
+    }
 
 
 def infer_slide_title(
@@ -738,7 +762,15 @@ def _editable_files(
 
 
 def process_deck(deck: Deck, project_dir: Path, deck_path: Path) -> list[SlideData]:
-    visible_slides = [s for s in deck.slides if s.visible]
+    id_errors = duplicate_id_errors(deck.slides, project_dir)
+    if id_errors:
+        # One line, because the serve terminal shows only the last line of an error.
+        raise ValueError("; ".join(id_errors.values()))
+    visible = [
+        (slide, slide_id)
+        for slide, slide_id in zip(deck.slides, slide_ids(deck.slides), strict=True)
+        if slide.visible
+    ]
     assets = AssetRoots(project_dir, deck.theme.asset_dir())
     ctx = DeckContext(
         project_dir=project_dir,
@@ -748,12 +780,11 @@ def process_deck(deck: Deck, project_dir: Path, deck_path: Path) -> list[SlideDa
         font_size=deck.effective_font_size,
         overlays=deck.effective_overlays,
         mode=deck.effective_mode,
-        total_slides=len(visible_slides),
+        total_slides=len(visible),
     )
-    ids = slide_ids(visible_slides)
     results: list[SlideData] = []
-    for i, (slide, slide_id) in enumerate(zip(visible_slides, ids, strict=True)):
-        logger.debug(f"processing slide {i + 1}/{len(visible_slides)}: {slide_id}")
+    for i, (slide, slide_id) in enumerate(visible):
+        logger.debug(f"processing slide {i + 1}/{len(visible)}: {slide_id}")
         md = load_md(slide.md, project_dir)
         parsed = parse_markdown_zones(md.text) if md is not None else None
         title = infer_slide_title(slide, slide_id, parsed)

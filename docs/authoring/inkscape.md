@@ -192,6 +192,7 @@ inkflow verify --strict   # exit 1 on warnings too
 **Errors** are things that will not render:
 a missing SVG, `.md`, notes file or media file,
 a zone id or animation element id that is not in the composed slide,
+an `id` that is set on two slides,
 or an overlay that paints an opaque full-canvas rect and would hide the deck.
 
 **Warnings** are things that are probably wrong:
@@ -200,6 +201,7 @@ a zone id declared twice after composition,
 or layout layers that are stale and need `inkflow svg sync`.
 
 Hidden slides (`visible=False`) are skipped unless you pass `--all`.
+Duplicate ids are always checked across the whole deck.
 
 ## Keeping SVGs clean in git
 

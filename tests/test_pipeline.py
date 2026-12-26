@@ -34,13 +34,13 @@ from inkflow.manifest import (
 from inkflow.overlay import Overlay
 from inkflow.pipeline import _add_layout_classes as _add_layout_classes_el
 from inkflow.pipeline import (
-    _deduplicate_ids,
     _infer_slide_id,
     _resolve_run_offsets,
     process_deck,
     resolve_slide_src,
     resolve_steps,
     resolve_transitions,
+    slide_ids,
 )
 from inkflow.pipeline import annotate_svg as _annotate_svg_el
 from inkflow.svgio import parse_svg, serialize_svg
@@ -718,11 +718,26 @@ class TestSlideId:
         slide = Slide("cover")
         assert _infer_slide_id(slide) == "cover"
 
-    def test_deduplicate_ids_no_collision(self) -> None:
-        assert _deduplicate_ids(["a", "b", "c"]) == ["a", "b", "c"]
+    def test_inferred_ids_are_deduplicated_in_deck_order(self) -> None:
+        slides = [Slide("a"), Slide("a"), Slide("b"), Slide("a")]
+        assert slide_ids(slides) == ["a", "a-2", "b", "a-3"]
 
-    def test_deduplicate_ids_collision(self) -> None:
-        assert _deduplicate_ids(["a", "a", "b", "a"]) == ["a", "a-2", "b", "a-3"]
+    def test_explicit_id_wins_over_an_earlier_inferred_one(self) -> None:
+        assert slide_ids([Slide("a"), Slide("b", id="a")]) == ["a-2", "a"]
+
+    @pytest.mark.parametrize("last", [Slide("b", id="a-2"), Slide("a-2")])
+    def test_suffix_never_takes_the_name_of_another_slide(self, last: Slide) -> None:
+        assert slide_ids([Slide("a"), Slide("a"), last]) == ["a", "a-3", "a-2"]
+
+    @pytest.mark.parametrize("visible", [True, False])
+    def test_visibility_does_not_change_ids(
+        self, tmp_path: Path, visible: bool
+    ) -> None:
+        (tmp_path / "slides").mkdir()
+        (tmp_path / "slides" / "a.svg").write_text(_PLAIN_SVG, encoding="utf-8")
+        deck = Deck(slides=[Slide("a", visible=visible), Slide("a")])
+        results = process_deck(deck, tmp_path, tmp_path / "deck.py")
+        assert results[-1]["id"] == "a-2"
 
     def test_process_deck_includes_id(self, tmp_path: Path) -> None:
         (tmp_path / "slides").mkdir()
@@ -732,19 +747,39 @@ class TestSlideId:
         results = process_deck(deck, tmp_path, tmp_path / "deck.py")
         assert results[0]["id"] == "plain"
 
-    def test_process_deck_id_collision_resolved(self, tmp_path: Path) -> None:
-        (tmp_path / "slides").mkdir()
-        for name in ("plain.svg", "plain2.svg"):
-            (tmp_path / "slides" / name).write_text(_PLAIN_SVG, encoding="utf-8")
+    @pytest.mark.parametrize("visible", [True, False])
+    def test_process_deck_rejects_duplicate_explicit_ids(
+        self, tmp_path: Path, visible: bool
+    ) -> None:
         deck = Deck(
             slides=[
-                Slide("slides/plain.svg", id="plain"),
-                Slide("slides/plain2.svg", id="plain"),
+                Slide("content", id="one"),
+                Slide("title", id="one", visible=visible),
+                Slide("content", id="two"),
+                Slide("title", id="two"),
             ]
         )
-        results = process_deck(deck, tmp_path, tmp_path / "deck.py")
-        assert results[0]["id"] == "plain"
-        assert results[1]["id"] == "plain-2"
+        with pytest.raises(ValueError, match="duplicate id 'one': content") as error:
+            process_deck(deck, tmp_path, tmp_path / "deck.py")
+        assert "title (" in str(error.value)
+        assert "duplicate id 'two': content" in str(error.value)
+
+    def test_hidden_slides_do_not_count_in_slide_numbers(self, tmp_path: Path) -> None:
+        (tmp_path / "slides").mkdir()
+        (tmp_path / "slides" / "numbered.svg").write_text(
+            _PLAIN_SVG.replace(
+                "</svg>",
+                '<text id="zone-slide-number"/><text id="zone-slide-total"/></svg>',
+            ),
+            encoding="utf-8",
+        )
+        deck = Deck(slides=[Slide("numbered", visible=False), Slide("numbered")])
+        (result,) = process_deck(deck, tmp_path, tmp_path / "deck.py")
+        root = parse_svg(result["svg"])
+        for zone_id in ("zone-slide-number", "zone-slide-total"):
+            zone = root.find(f".//*[@id='{zone_id}']")
+            assert zone is not None
+            assert zone.text == "1"
 
 
 def _svg_with_parent(parent: str) -> str:

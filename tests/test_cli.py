@@ -285,6 +285,20 @@ _PARENTED_SVG = textwrap.dedent("""\
     </svg>
 """)
 
+_DUPLICATE_HIDDEN_ID_DECK = """\
+from inkflow import Deck, Slide
+
+
+def main() -> Deck:
+    return Deck(
+        slides=[
+            Slide("slides/01.svg"),
+            Slide("content", id="[/same]", visible=False),
+            Slide("content", id="[/same]", visible=False),
+        ],
+    )
+"""
+
 _MISSING_SRC_DECK = textwrap.dedent("""\
     from inkflow import Deck, Slide
     def main():
@@ -445,6 +459,16 @@ class TestVerify:
         Path("deck.py").write_text(_MISSING_SRC_DECK, encoding="utf-8")
         result = runner.invoke(main, ["verify"])
         assert result.exit_code == 1
+
+    @pytest.mark.usefixtures("project")
+    @pytest.mark.parametrize("files", [[], ["slides/01.svg"]])
+    def test_duplicate_id_is_found_outside_the_checked_slides(
+        self, runner: CliRunner, files: list[str]
+    ) -> None:
+        Path("deck.py").write_text(_DUPLICATE_HIDDEN_ID_DECK, encoding="utf-8")
+        result = runner.invoke(main, ["verify", *files])
+        assert result.exit_code == 1
+        assert "duplicate id '[/same]'" in result.output
 
     @pytest.mark.usefixtures("project")
     def test_warning_fails_only_with_strict(self, runner: CliRunner) -> None:

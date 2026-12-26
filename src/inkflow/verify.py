@@ -16,7 +16,7 @@ from inkflow.layout import (
 from inkflow.loaders import load_md, resolve_content_src
 from inkflow.manifest import Inline, Media, Slide, Video
 from inkflow.pipeline import resolve_overlay_chains, resolve_slide_src
-from inkflow.provenance import source_location
+from inkflow.provenance import written_at
 from inkflow.svg import (
     compose_overlays,
     compose_with_ancestors,
@@ -109,12 +109,6 @@ def _check_zones(slide: Slide, project_dir: Path, zone_ids: set[str]) -> list[Is
                         ("error", f"zone #{zone_full} (from markdown) not in layout")
                     )
     return issues
-
-
-def written_at(obj: object, project_dir: Path) -> str:
-    """`` (deck.py:57)`` for an object whose construction site is known, else ``""``."""
-    location = source_location(obj)
-    return f" ({location.describe(project_dir)})" if location is not None else ""
 
 
 def _check_animations(
