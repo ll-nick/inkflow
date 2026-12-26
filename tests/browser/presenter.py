@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import base64
 import json
-from collections.abc import Generator
+import time
+from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from enum import StrEnum
@@ -26,6 +27,7 @@ _VIEWPORT: JsonObject = {
 }
 _FRAME_MS = 50
 _SETTLE_LIMIT_MS = 60_000
+_OUTSIDE_CHANGE_TIMEOUT_SECONDS = 5.0
 
 
 class Position(NamedTuple):
@@ -45,13 +47,21 @@ class Position(NamedTuple):
 class Key(StrEnum):
     ADVANCE = "ArrowRight"
     RETREAT = "ArrowLeft"
+    NEXT_SLIDE = "ArrowDown"
+    ZOOM_IN = "+"
 
     @property
     def opposite(self) -> Key:
-        return Key.RETREAT if self is Key.ADVANCE else Key.ADVANCE
+        return _OPPOSITE_KEYS[self]
 
 
-_VIRTUAL_KEY_CODES = {Key.ADVANCE: 39, Key.RETREAT: 37}
+_OPPOSITE_KEYS = {Key.ADVANCE: Key.RETREAT, Key.RETREAT: Key.ADVANCE}
+_VIRTUAL_KEY_CODES = {
+    Key.ADVANCE: 39,
+    Key.RETREAT: 37,
+    Key.NEXT_SLIDE: 40,
+    Key.ZOOM_IN: 187,
+}
 
 
 @dataclass
@@ -100,6 +110,41 @@ class Presenter:
                 f"the page was still animating after {_SETTLE_LIMIT_MS} ms"
             )
         return cast(float, duration)
+
+    def wait_for(self, position: Position) -> None:
+        """Wait for a change that comes from outside this tab, then settle."""
+        self._wait_until(lambda: self.position == position, f"reach {position}")
+        self.settle()
+
+    def wait_until_connected(self) -> None:
+        self._wait_until(
+            lambda: (
+                self.tab.evaluate("document.getElementById('ws-dot').className")
+                == "connected"
+            ),
+            "connect to the server",
+        )
+
+    def wait_for_text(self, text: str) -> None:
+        """Wait until the slide contains ``text``, then settle."""
+        script = f"document.getElementById('stage').textContent.includes({text!r})"
+        self._wait_until(lambda: self.tab.evaluate(script) is True, f"show {text!r}")
+        self.settle()
+
+    def wait_for_animation(self) -> None:
+        """Wait until something from outside this tab sets the page in motion."""
+        self._wait_until(
+            lambda: self.tab.evaluate("inkflowProbe.isAnimating()") is True, "animate"
+        )
+
+    def _wait_until(self, condition: Callable[[], bool], expected: str) -> None:
+        deadline = time.monotonic() + _OUTSIDE_CHANGE_TIMEOUT_SECONDS
+        while not condition():
+            if time.monotonic() > deadline:
+                raise AssertionError(
+                    f"the page did not {expected} in time, it is at {self.position}"
+                )
+            time.sleep(0.02)
 
     # ── observing ────────────────────────────────────────────────────────────
 
@@ -157,5 +202,7 @@ def open_presenter(devtools: DevToolsConnection, base_url: str) -> Generator[Pre
     tab.call("Runtime.enable")
     tab.call("Log.enable")
     tab.call("Emulation.setDeviceMetricsOverride", _VIEWPORT)
+    # Only one tab can have real focus, and an unfocused one ignores key presses.
+    tab.call("Emulation.setFocusEmulationEnabled", {"enabled": True})
     tab.call("Page.addScriptToEvaluateOnNewDocument", {"source": _PROBE_SOURCE})
     yield Presenter(tab, base_url)
