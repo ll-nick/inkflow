@@ -66,6 +66,11 @@ The package manager is pnpm.
   They ship in the wheel so users need no Node.
   CI fails when they are stale, `mise run check` does not notice.
 
+## Before a pull request
+
+Run the `review-loop` skill once the work is complete and committed.
+Independent reviewers check it, and you then tell the user what to read closely.
+
 ## JS toolchain
 
 Biome lints and formats, tsc only type-checks, esbuild only bundles.
