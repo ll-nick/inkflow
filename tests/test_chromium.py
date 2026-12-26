@@ -190,6 +190,20 @@ def test_waiting_for_an_event_keeps_the_others() -> None:
     assert connection.wait_for_event("Log.entryAdded", "S1")["params"] == {}
 
 
+def test_take_events_leaves_other_sessions_alone() -> None:
+    entry: JsonObject = {"method": "Log.entryAdded", "params": {}}
+    connection = _connection(
+        _ScriptedBrowser(
+            _happy_replies(), events_before_reply={"Runtime.evaluate": [entry]}
+        )
+    )
+    for session_id in ("S1", "S2"):
+        connection.call("Runtime.evaluate", session_id=session_id)
+    assert [e["sessionId"] for e in connection.take_events("S1")] == ["S1"]
+    assert connection.take_events("S1") == []
+    assert len(connection.take_events("S2")) == 1
+
+
 def test_evaluate_raises_what_the_page_threw() -> None:
     replies = _happy_replies()
     replies["Runtime.evaluate"] = {

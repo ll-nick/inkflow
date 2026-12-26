@@ -14,7 +14,8 @@
 // width × width and leak the box's aspect ratio into every measurement as a vertical
 // stretch on any non-square element (square shapes are unaffected, which is how it once
 // went unnoticed). Re-wrapping it in a real DOMMatrix makes scale(width, height) genuinely
-// non-uniform.
+// non-uniform. It also makes multiply() accept a DOMMatrix, which Chromium's SVGMatrix
+// rejects with a TypeError.
 export function screenMatrix(element: SVGGraphicsElement): DOMMatrix | null {
     const ctm = element.getScreenCTM();
     return ctm ? DOMMatrix.fromMatrix(ctm) : null;

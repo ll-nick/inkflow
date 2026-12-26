@@ -2181,7 +2181,7 @@
     if (!segments) return null;
     return transformSegments(
       segments,
-      element.getScreenCTM() ?? new DOMMatrix()
+      screenMatrix(element) ?? new DOMMatrix()
     );
   }
   function readFontSize(node) {
@@ -2195,7 +2195,7 @@
     };
   }
   function captureTextScreenPose(node) {
-    const ctm = node.getScreenCTM() ?? new DOMMatrix();
+    const ctm = screenMatrix(node) ?? new DOMMatrix();
     const anchor = textAnchorLocal(node);
     const screen = new DOMPoint(anchor.x, anchor.y).matrixTransform(ctm);
     return {
@@ -2207,7 +2207,7 @@
     };
   }
   function captureEndpointsScreen(node) {
-    const ctm = node.getScreenCTM() ?? new DOMMatrix();
+    const ctm = screenMatrix(node) ?? new DOMMatrix();
     const p1 = new DOMPoint(
       node.x1.baseVal.value,
       node.y1.baseVal.value
@@ -2225,7 +2225,7 @@
   }
   function parentScreenCTM(element) {
     const parent = element.parentElement;
-    return parent instanceof SVGGraphicsElement ? parent.getScreenCTM() ?? new DOMMatrix() : new DOMMatrix();
+    return parent instanceof SVGGraphicsElement ? screenMatrix(parent) ?? new DOMMatrix() : new DOMMatrix();
   }
   function ancestorIdChain(element) {
     const ids = [];
@@ -2305,7 +2305,7 @@
     const originalPathData = element.getAttribute("d") ?? "";
     const to = parsePathData(originalPathData);
     if (!to || !areCompatible(snapshot.pathScreen, to)) return null;
-    const screenInverse = (element.getScreenCTM() ?? new DOMMatrix()).inverse();
+    const screenInverse = (screenMatrix(element) ?? new DOMMatrix()).inverse();
     if (!Number.isFinite(screenInverse.a)) return null;
     return {
       ...common,
@@ -2331,7 +2331,7 @@
       originalInlineStyle
     };
     if (kind === "line" && element instanceof SVGLineElement && snapshot.endpointsScreen) {
-      const screenInverse = (element.getScreenCTM() ?? new DOMMatrix()).inverse();
+      const screenInverse = (screenMatrix(element) ?? new DOMMatrix()).inverse();
       const s = snapshot.endpointsScreen;
       const p1 = new DOMPoint(s.x1, s.y1).matrixTransform(screenInverse);
       const p2 = new DOMPoint(s.x2, s.y2).matrixTransform(screenInverse);

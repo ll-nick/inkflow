@@ -283,7 +283,7 @@ function screenPathSegments(element: SVGGraphicsElement): Segment[] | null {
     if (!segments) return null;
     return transformSegments(
         segments,
-        element.getScreenCTM() ?? new DOMMatrix(),
+        screenMatrix(element) ?? new DOMMatrix(),
     );
 }
 
@@ -306,7 +306,7 @@ function textAnchorLocal(node: SVGTextElement): { x: number; y: number } {
 }
 
 function captureTextScreenPose(node: SVGTextElement): TextScreenPose {
-    const ctm = node.getScreenCTM() ?? new DOMMatrix();
+    const ctm = screenMatrix(node) ?? new DOMMatrix();
     const anchor = textAnchorLocal(node);
     const screen = new DOMPoint(anchor.x, anchor.y).matrixTransform(ctm);
     return {
@@ -319,7 +319,7 @@ function captureTextScreenPose(node: SVGTextElement): TextScreenPose {
 }
 
 function captureEndpointsScreen(node: SVGLineElement): Endpoints {
-    const ctm = node.getScreenCTM() ?? new DOMMatrix();
+    const ctm = screenMatrix(node) ?? new DOMMatrix();
     const p1 = new DOMPoint(
         node.x1.baseVal.value,
         node.y1.baseVal.value,
@@ -342,7 +342,7 @@ function leafKind(element: Element): LeafKind {
 function parentScreenCTM(element: Element): DOMMatrix {
     const parent = element.parentElement;
     return parent instanceof SVGGraphicsElement
-        ? (parent.getScreenCTM() ?? new DOMMatrix())
+        ? (screenMatrix(parent) ?? new DOMMatrix())
         : new DOMMatrix();
 }
 
@@ -459,7 +459,7 @@ function createPathMorph(
 
     // Into the new element's local space, as the line morph does with its endpoints, so
     // every frame is a lerp and a write.
-    const screenInverse = (element.getScreenCTM() ?? new DOMMatrix()).inverse();
+    const screenInverse = (screenMatrix(element) ?? new DOMMatrix()).inverse();
     // A singular ancestor transform inverts to all-NaN rather than throwing.
     if (!Number.isFinite(screenInverse.a)) return null;
 
@@ -499,7 +499,7 @@ function createLeafMorph(
         // Convert the previous screen-space endpoints into the new line's own
         // (static) frame, then interpolate locally.
         const screenInverse = (
-            element.getScreenCTM() ?? new DOMMatrix()
+            screenMatrix(element) ?? new DOMMatrix()
         ).inverse();
         const s = snapshot.endpointsScreen;
         const p1 = new DOMPoint(s.x1, s.y1).matrixTransform(screenInverse);

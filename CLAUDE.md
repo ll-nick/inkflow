@@ -14,6 +14,7 @@ What a single module does is documented in its docstring, not here.
 
 ```bash
 mise run check                             # lint, format, types, lockfile and tests, Python and JS
+mise run test-browser                      # walk the test decks in headless Chromium, not part of check
 mise run fix                               # apply Python and JS autofixes
 mise run bundle                            # rebuild bundles after editing src/ts/ or src/css/
 uv run inkflow serve --deck demo/deck.py   # localhost:7777
@@ -40,6 +41,7 @@ The package manager is pnpm.
 | `src/inkflow/bundles/` | generated JS and CSS, committed, never edited by hand | |
 | `src/inkflow/templates/` | files `inkflow init` copies into new projects | |
 | `tests/decks/` | one deck per browser feature, build-tested by `tests/test_decks.py` | |
+| `tests/browser/` | walks those decks in a real browser | `browser-checks.md` |
 | `demo/`, `docs/`, `teaser/` | demo deck, user documentation (mkdocs), teaser deck | |
 
 ## Rules that hold everywhere

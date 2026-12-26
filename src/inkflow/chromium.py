@@ -196,6 +196,14 @@ class DevToolsConnection:
             self._pending_events.append(message)
         return message
 
+    def take_events(self, session_id: str) -> list[JsonObject]:
+        """Remove and return the events a session has buffered so far."""
+        taken = [e for e in self._pending_events if e.get("sessionId") == session_id]
+        self._pending_events = [
+            e for e in self._pending_events if e.get("sessionId") != session_id
+        ]
+        return taken
+
     def _receive(self, deadline: float, awaited: str) -> JsonObject:
         remaining = max(deadline - time.monotonic(), 0.0)
         try:

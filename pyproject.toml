@@ -45,6 +45,7 @@ dev = [
   "deptry>=0.25.1",
   "lxml-stubs>=0.5",
   "pytest>=9.0.3",
+  "pytest-xdist>=3.8.0",
   "pyyaml>=6.0",
   "ruff>=0.15.13",
 ]
@@ -70,6 +71,10 @@ DEP002 = ["brotli"]
 packages = ["src/inkflow"]
 artifacts = ["src/inkflow/theme/**", "src/inkflow/templates/**"]
 exclude = ["src/inkflow/theme/showcase/**", "src/inkflow/theme/**/__pycache__/**"]
+
+[tool.pytest.ini_options]
+addopts = "-m 'not browser'"
+markers = ["browser: needs a Chromium-based browser, run with `mise run test-browser`"]
 
 [tool.pyright]
 reportUnusedCallResult = "none"
