@@ -51,6 +51,24 @@ _DECK_PY = textwrap.dedent("""\
         )
 """)
 
+_HIDDEN_NAMESAKE_DECK_PY = textwrap.dedent("""\
+    from inkflow import Deck, Slide
+
+    def main():
+        return Deck(slides=[Slide("content", visible=False), Slide("content")])
+""")
+
+_DUPLICATE_ID_DECK_PY = textwrap.dedent("""\
+    from inkflow import Deck, Slide
+
+    def main():
+        return Deck(slides=[
+            Slide("content", id="same"),
+            Slide("content"),
+            Slide("title", id="same", visible=False),
+        ])
+""")
+
 
 @pytest.fixture
 def outline(tmp_path: Path) -> DeckOutline:
@@ -147,6 +165,29 @@ class TestHiddenAndBrokenSlides:
         assert (slide.index, slide.number, slide.id) == (1, None, "later")
         assert slide.visible is False
         assert slide.notes == ContentRef(ContentKind.INLINE, None)
+
+    def test_duplicate_explicit_id_is_an_error_on_each_slide_that_sets_it(
+        self, tmp_path: Path
+    ) -> None:
+        deck_path = tmp_path / "deck.py"
+        deck_path.write_text(_DUPLICATE_ID_DECK_PY, encoding="utf-8")
+        outline = build_outline(load_deck(deck_path), tmp_path, deck_path)
+
+        message = "duplicate id 'same': content (deck.py:5), hidden title (deck.py:7)"
+        assert [slide.id for slide in outline.slides] == ["same", "content", "same"]
+        assert [slide.errors for slide in outline.slides] == [[message], [], [message]]
+
+    def test_hidden_slide_shares_the_numbering_of_inferred_ids(
+        self, tmp_path: Path
+    ) -> None:
+        deck_path = tmp_path / "deck.py"
+        deck_path.write_text(_HIDDEN_NAMESAKE_DECK_PY, encoding="utf-8")
+        outline = build_outline(load_deck(deck_path), tmp_path, deck_path)
+
+        assert [(slide.number, slide.id) for slide in outline.slides] == [
+            (None, "content"),
+            (1, "content-2"),
+        ]
 
     def test_layout_outside_the_project_is_named_by_reference(
         self, outline: DeckOutline

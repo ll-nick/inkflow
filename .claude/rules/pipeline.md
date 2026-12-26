@@ -27,6 +27,11 @@ The functions they delegate to take a root element and return it.
 Overlays are composed before everything in step 2,
 so slide numbers, zone content and cues reach overlay elements without extra code.
 
+## Slide ids
+
+`slide_ids` takes every slide of the deck, never only the visible ones,
+so that hiding a slide cannot change the id another slide is linked by.
+
 ## Steps
 
 `StepResolver` is the only place a trigger becomes a step number.

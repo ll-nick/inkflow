@@ -4,12 +4,14 @@ import sys
 from pathlib import Path
 
 import click
+from rich.markup import escape
 
 from inkflow.cli._common import Project, deck_option, main
 from inkflow.enums import ColorMode
 from inkflow.logging import console
-from inkflow.pipeline import resolve_slide_src
-from inkflow.verify import verify_slide, written_at
+from inkflow.pipeline import duplicate_id_errors, resolve_slide_src
+from inkflow.provenance import written_at
+from inkflow.verify import verify_slide
 
 
 @main.command("verify")
@@ -31,13 +33,14 @@ def verify_cmd(
     labelled with where the slide is written in deck.py.
     Errors: the SVG source, `.md`, notes file, or `Media.src` is missing; a zone id
     (from `zones` keys or `::zone::` markers) or an animation element id is absent
-    from the composed SVG; an overlay paints an opaque full-canvas rect, which would
-    hide the slide. Warnings: animation steps are not contiguous from 1, a zone id is
-    declared twice after composition, or layout layers are stale
-    (run `inkflow svg sync`).
+    from the composed SVG; two slides set the same `id=`; an
+    overlay paints an opaque full-canvas rect, which would hide the slide. Warnings:
+    animation steps are not contiguous from 1, a zone id is declared twice after
+    composition, or layout layers are stale (run `inkflow svg sync`).
 
     Exits 1 on any error, or on any warning when `--strict` is set. Hidden slides
-    (`visible=False`) are skipped unless `--all` is passed.
+    (`visible=False`) are skipped unless `--all` is passed, except for duplicate
+    ids, which are always checked across the whole deck.
     """
 
     project = Project.load(deck_path)
@@ -61,6 +64,11 @@ def verify_cmd(
     preview = project.preview_context(deck_obj.effective_mode == ColorMode.DARK)
 
     has_error = has_warn = False
+    # Checked on the whole deck, because a duplicate stops the build even when the
+    # slides that share the id are hidden or not among FILES.
+    for message in duplicate_id_errors(deck_obj.slides, project_dir).values():
+        has_error = True
+        _print_slide_issues(deck_path.name, [("error", message)])
     for slide in slides:
         issues = verify_slide(slide, project_dir, theme, preview)
         for level, _ in issues:
@@ -76,16 +84,16 @@ def verify_cmd(
 
 def _print_slide_issues(label: str, issues: list[tuple[str, str]]) -> None:
     if not issues:
-        console.print(f"[bold green]ok   [/bold green]  [dim]{label}[/dim]")
+        console.print(f"[bold green]ok   [/bold green]  [dim]{escape(label)}[/dim]")
         return
     first = True
     for level, msg in issues:
         if level == "error":
             badge = "[bold red]error[/bold red]"
-            msg_markup = f"[red]{msg}[/red]"
+            msg_markup = f"[red]{escape(msg)}[/red]"
         else:
             badge = "[bold yellow]warn [/bold yellow]"
-            msg_markup = f"[yellow]{msg}[/yellow]"
-        prefix = label if first else " " * len(label)
+            msg_markup = f"[yellow]{escape(msg)}[/yellow]"
+        prefix = escape(label) if first else " " * len(label)
         console.print(f"{badge}  {prefix}  {msg_markup}")
         first = False

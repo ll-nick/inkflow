@@ -220,7 +220,7 @@ Slide("backup-numbers", md="numbers", visible=False)
 
 Useful for backup slides and for cutting a section down to time.
 [`inkflow verify`](inkscape.md#checking-a-deck-verify) skips hidden slides
-unless you pass `--all`.
+unless you pass `--all`, except when it looks for duplicate ids.
 
 ## Tips
 

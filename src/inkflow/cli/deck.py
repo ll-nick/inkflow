@@ -62,7 +62,7 @@ def _print_outline(outline: DeckOutline) -> None:
     for slide in outline.slides:
         table.add_row(
             str(slide.number) if slide.number is not None else "[dim]hidden[/dim]",
-            escape(slide.id or "—"),
+            escape(slide.id),
             escape(slide.src),
             _zones_cell(slide),
             str(len(slide.cues)) if slide.cues else "",
@@ -72,10 +72,9 @@ def _print_outline(outline: DeckOutline) -> None:
     console.print(table)
 
     for slide in outline.slides:
-        label = slide.id or slide.src
         for error in slide.errors:
             console.print(
-                f"[bold red]error[/bold red]  {escape(label)}  "
+                f"[bold red]error[/bold red]  {escape(slide.id)}  "
                 + f"[red]{escape(error)}[/red]"
             )
 

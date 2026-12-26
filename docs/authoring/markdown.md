@@ -168,8 +168,10 @@ and you can set it explicitly:
 Slide("diagram", md="architecture", id="overview")
 ```
 
-IDs must be unique across the deck.
-Collisions get `-2`, `-3` appended.
+An explicit `id` always stays as you wrote it,
+and setting the same one on two slides is an error.
+An inferred `id` gets `-2`, `-3` appended if another slide already has it.
+Hidden slides count too, so hiding or showing a slide never changes an `id`.
 A link to an id that does not exist is left inert.
 
 ## Speaker notes
