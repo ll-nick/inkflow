@@ -40,6 +40,8 @@ Each window decides by its own mode whether it sends and whether it applies what
 
 - A window opened from a deep link, or one that reconnects, asserts its own position
   and ignores the first one pushed to it, provided its mode sends. Any other window adopts it.
+- **Applying a received position never sends one.**
+  That alone prevents echoes, so no state has to block sending meanwhile.
 - Switching into a receiving mode sends `sync-request` to catch up.
 - The mode is stored in `sessionStorage`, so two windows can differ.
 - A static build has no server, so two windows sync through `window.open` and `postMessage` instead.

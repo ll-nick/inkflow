@@ -13,6 +13,5 @@ export const state = {
     _editActive: 0,
     ws: null as WebSocket | null,
     windowLink: null as Window | null,
-    _syncingFromServer: false,
     _laserMode: false,
 };

@@ -213,6 +213,7 @@
     }
 
     window.inkflowProbe = {
+        isAnimating: () => queuedFrames.size > 0,
         lastCueStep,
         play,
         problemsAtRest: (step) => [
