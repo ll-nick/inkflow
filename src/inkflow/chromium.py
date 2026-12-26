@@ -8,6 +8,7 @@ loopback, which every sandbox shares, and the PDF comes back in the protocol rep
 from __future__ import annotations
 
 import base64
+import contextlib
 import functools
 import json
 import os
@@ -31,6 +32,7 @@ from websockets.exceptions import WebSocketException
 from websockets.sync.client import connect
 
 from inkflow.logging import logger
+from inkflow.os_compat import kill_process_tree
 
 # ── discovery ─────────────────────────────────────────────────────────────────
 
@@ -309,19 +311,15 @@ def _wait_for_devtools_url(
     return url
 
 
-def _wait_or_kill(process: subprocess.Popen[str]) -> None:
-    try:
-        process.wait(timeout=_SHUTDOWN_TIMEOUT_SECONDS)
-    except subprocess.TimeoutExpired:
-        process.kill()
-        process.wait()
-
-
 @contextmanager
 def launch_chromium(
     executable: str, no_sandbox: bool = False, extra_flags: Sequence[str] = ()
 ) -> Generator[DevToolsConnection]:
-    """Run a headless browser for the duration of the block."""
+    """Run a headless browser for the duration of the block.
+
+    The browser is asked to close when the block ends, and killed if it does not.
+    Killing a flatpak browser can leave one of its sandbox helpers running.
+    """
     cmd = [
         executable,
         *(["--no-sandbox"] if no_sandbox else []),
@@ -338,6 +336,8 @@ def launch_chromium(
             stderr=subprocess.PIPE,
             text=True,
             errors="replace",
+            # `kill_process_tree` needs the browser to lead its own process group.
+            start_new_session=True,
         )
     except OSError as exc:
         raise RuntimeError(f"Could not start Chromium at {executable}: {exc}") from exc
@@ -351,15 +351,22 @@ def launch_chromium(
         # A PDF arrives base64-encoded in a single message, often megabytes.
         # A proxy from the environment would only get in the way of loopback.
         with connect(devtools_url, max_size=None, proxy=None) as websocket:
-            yield DevToolsConnection(websocket)
-            websocket.send(json.dumps({"id": 0, "method": "Browser.close"}))
-        _wait_or_kill(process)
+            try:
+                yield DevToolsConnection(websocket)
+            finally:
+                # Also after an error: a flatpak browser has helpers outside its
+                # process tree, which only end when it shuts down by itself.
+                with contextlib.suppress(OSError, WebSocketException):
+                    websocket.send(json.dumps({"id": 0, "method": "Browser.close"}))
+                with contextlib.suppress(subprocess.TimeoutExpired):
+                    process.wait(timeout=_SHUTDOWN_TIMEOUT_SECONDS)
     except (OSError, WebSocketException) as exc:
         raise RuntimeError(f"Lost the connection to Chromium: {exc}") from exc
     finally:
+        # Once the browser has exited, its launcher may still be cleaning up, and
+        # killing that would leave flatpak's helpers behind.
         if process.poll() is None:
-            process.terminate()
-            _wait_or_kill(process)
+            kill_process_tree(process)
 
 
 def print_to_pdf(executable: str, url: str, no_sandbox: bool = False) -> bytes:
