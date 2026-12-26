@@ -123,6 +123,8 @@ def serve_directory(directory: Path) -> Generator[str]:
 # ── DevTools protocol ─────────────────────────────────────────────────────────
 
 _STARTUP_TIMEOUT_SECONDS = 30.0
+_REPLY_TIMEOUT_SECONDS = 30.0
+_LOAD_TIMEOUT_SECONDS = 120.0
 _PRINT_TIMEOUT_SECONDS = 120.0
 _SHUTDOWN_TIMEOUT_SECONDS = 10.0
 
@@ -140,10 +142,9 @@ class MessageChannel(Protocol):
 @dataclass
 class DevToolsConnection:
     """Request/response over a DevTools channel, buffering events that arrive
-    while a reply is awaited so a later `wait_for_event` still sees them."""
+    while something else is awaited so a later `wait_for_event` still sees them."""
 
     channel: MessageChannel
-    deadline: float
     _last_id: int = 0
     _pending_events: list[JsonObject] = field(default_factory=list[JsonObject])
 
@@ -152,6 +153,7 @@ class DevToolsConnection:
         method: str,
         params: JsonObject | None = None,
         session_id: str | None = None,
+        timeout: float = _REPLY_TIMEOUT_SECONDS,
     ) -> JsonObject:
         self._last_id += 1
         request: JsonObject = {
@@ -161,9 +163,10 @@ class DevToolsConnection:
         }
         if session_id is not None:
             request["sessionId"] = session_id
+        deadline = time.monotonic() + timeout
         self.channel.send(json.dumps(request))
         while True:
-            message = self._receive()
+            message = self._receive(deadline, method)
             if message.get("id") != self._last_id:
                 self._pending_events.append(message)
                 continue
@@ -174,23 +177,29 @@ class DevToolsConnection:
             result = message.get("result", {})
             return cast(JsonObject, result) if isinstance(result, dict) else {}
 
-    def wait_for_event(self, method: str, session_id: str) -> JsonObject:
-        while True:
-            if self._pending_events:
-                message = self._pending_events.pop(0)
-            else:
-                message = self._receive()
-            if message.get("method") == method and (
-                message.get("sessionId") == session_id
-            ):
-                return message
+    def wait_for_event(
+        self, method: str, session_id: str, timeout: float = _REPLY_TIMEOUT_SECONDS
+    ) -> JsonObject:
+        def is_awaited(message: JsonObject) -> bool:
+            return (
+                message.get("method") == method
+                and message.get("sessionId") == session_id
+            )
 
-    def _receive(self) -> JsonObject:
-        remaining = max(self.deadline - time.monotonic(), 0.0)
+        for index, message in enumerate(self._pending_events):
+            if is_awaited(message):
+                return self._pending_events.pop(index)
+        deadline = time.monotonic() + timeout
+        while not is_awaited(message := self._receive(deadline, method)):
+            self._pending_events.append(message)
+        return message
+
+    def _receive(self, deadline: float, awaited: str) -> JsonObject:
+        remaining = max(deadline - time.monotonic(), 0.0)
         try:
             parsed = cast(object, json.loads(self.channel.recv(timeout=remaining)))
         except TimeoutError:
-            raise RuntimeError("Chromium did not finish printing in time.") from None
+            raise RuntimeError(f"Chromium did not finish {awaited} in time.") from None
         return cast(JsonObject, parsed) if isinstance(parsed, dict) else {}
 
 
@@ -215,24 +224,34 @@ class BrowserTab:
         self,
         method: str,
         params: JsonObject | None = None,
+        timeout: float = _REPLY_TIMEOUT_SECONDS,
     ) -> JsonObject:
-        return self.devtools.call(method, params, self.session_id)
+        return self.devtools.call(method, params, self.session_id, timeout)
 
     def load(self, url: str) -> None:
         """Navigate to ``url`` and wait until the page and its fonts have loaded."""
-        navigation = self.call("Page.navigate", {"url": url})
+        navigation = self.call(
+            "Page.navigate", {"url": url}, timeout=_LOAD_TIMEOUT_SECONDS
+        )
         if error_text := navigation.get("errorText"):
             raise RuntimeError(f"Chromium could not load {url}: {error_text}")
-        self.devtools.wait_for_event("Page.loadEventFired", self.session_id)
+        self.devtools.wait_for_event(
+            "Page.loadEventFired", self.session_id, timeout=_LOAD_TIMEOUT_SECONDS
+        )
         # A web font requested only once layout runs can still be loading when the
         # load event fires; rendering then would set its text in the fallback font.
-        self.evaluate("document.fonts.ready.then(() => true)")
+        self.evaluate(
+            "document.fonts.ready.then(() => true)", timeout=_LOAD_TIMEOUT_SECONDS
+        )
 
-    def evaluate(self, expression: str) -> object:
+    def evaluate(
+        self, expression: str, timeout: float = _REPLY_TIMEOUT_SECONDS
+    ) -> object:
         """The JSON value of a JavaScript expression, awaited if it is a promise."""
         reply = self.call(
             "Runtime.evaluate",
             {"expression": expression, "awaitPromise": True, "returnByValue": True},
+            timeout=timeout,
         )
         if isinstance(raised := reply.get("exceptionDetails"), dict):
             details = cast(JsonObject, raised)
@@ -253,6 +272,7 @@ def print_page(devtools: DevToolsConnection, url: str) -> bytes:
             "preferCSSPageSize": True,
             "displayHeaderFooter": False,
         },
+        timeout=_PRINT_TIMEOUT_SECONDS,
     )
     return base64.b64decode(str(printed["data"]))
 
@@ -331,9 +351,7 @@ def launch_chromium(
         # A PDF arrives base64-encoded in a single message, often megabytes.
         # A proxy from the environment would only get in the way of loopback.
         with connect(devtools_url, max_size=None, proxy=None) as websocket:
-            yield DevToolsConnection(
-                websocket, time.monotonic() + _PRINT_TIMEOUT_SECONDS
-            )
+            yield DevToolsConnection(websocket)
             websocket.send(json.dumps({"id": 0, "method": "Browser.close"}))
         _wait_or_kill(process)
     except (OSError, WebSocketException) as exc:
