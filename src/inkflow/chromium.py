@@ -1,4 +1,4 @@
-"""Headless Chromium for PDF export: discovery, and printing over DevTools.
+"""Headless Chromium: discovery, a driver over DevTools, and printing to PDF.
 
 The browser may run sandboxed (flatpak, snap) with its own ``/tmp`` and a partial
 view of the filesystem, so nothing crosses as a file: the page is served over
@@ -19,7 +19,7 @@ import subprocess
 import sys
 import threading
 import time
-from collections.abc import Generator
+from collections.abc import Generator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -194,33 +194,65 @@ class DevToolsConnection:
         return cast(JsonObject, parsed) if isinstance(parsed, dict) else {}
 
 
+@dataclass(frozen=True)
+class BrowserTab:
+    """One tab of a running browser."""
+
+    devtools: DevToolsConnection
+    session_id: str
+
+    @classmethod
+    def open(cls, devtools: DevToolsConnection) -> BrowserTab:
+        target = devtools.call("Target.createTarget", {"url": "about:blank"})
+        attached = devtools.call(
+            "Target.attachToTarget", {"targetId": target["targetId"], "flatten": True}
+        )
+        tab = cls(devtools, str(attached["sessionId"]))
+        tab.call("Page.enable")
+        return tab
+
+    def call(
+        self,
+        method: str,
+        params: JsonObject | None = None,
+    ) -> JsonObject:
+        return self.devtools.call(method, params, self.session_id)
+
+    def load(self, url: str) -> None:
+        """Navigate to ``url`` and wait until the page and its fonts have loaded."""
+        navigation = self.call("Page.navigate", {"url": url})
+        if error_text := navigation.get("errorText"):
+            raise RuntimeError(f"Chromium could not load {url}: {error_text}")
+        self.devtools.wait_for_event("Page.loadEventFired", self.session_id)
+        # A web font requested only once layout runs can still be loading when the
+        # load event fires; rendering then would set its text in the fallback font.
+        self.evaluate("document.fonts.ready.then(() => true)")
+
+    def evaluate(self, expression: str) -> object:
+        """The JSON value of a JavaScript expression, awaited if it is a promise."""
+        reply = self.call(
+            "Runtime.evaluate",
+            {"expression": expression, "awaitPromise": True, "returnByValue": True},
+        )
+        if isinstance(raised := reply.get("exceptionDetails"), dict):
+            details = cast(JsonObject, raised)
+            exception = cast(JsonObject, details.get("exception") or {})
+            reason = exception.get("description") or details.get("text")
+            raise RuntimeError(f"The page raised an exception: {reason}")
+        return cast(JsonObject, reply.get("result") or {}).get("value")
+
+
 def print_page(devtools: DevToolsConnection, url: str) -> bytes:
     """Load ``url`` in a fresh tab and return it printed as PDF bytes."""
-    target = devtools.call("Target.createTarget", {"url": "about:blank"})
-    attached = devtools.call(
-        "Target.attachToTarget", {"targetId": target["targetId"], "flatten": True}
-    )
-    session_id = str(attached["sessionId"])
-    devtools.call("Page.enable", session_id=session_id)
-    navigation = devtools.call("Page.navigate", {"url": url}, session_id)
-    if error_text := navigation.get("errorText"):
-        raise RuntimeError(f"Chromium could not load the slides: {error_text}")
-    devtools.wait_for_event("Page.loadEventFired", session_id)
-    # A web font requested only once layout runs can still be loading when the
-    # load event fires; printing then would set its text in the fallback font.
-    devtools.call(
-        "Runtime.evaluate",
-        {"expression": "document.fonts.ready.then(() => true)", "awaitPromise": True},
-        session_id,
-    )
-    printed = devtools.call(
+    tab = BrowserTab.open(devtools)
+    tab.load(url)
+    printed = tab.call(
         "Page.printToPDF",
         {
             "printBackground": True,
             "preferCSSPageSize": True,
             "displayHeaderFooter": False,
         },
-        session_id,
     )
     return base64.b64decode(str(printed["data"]))
 
@@ -265,17 +297,20 @@ def _wait_or_kill(process: subprocess.Popen[str]) -> None:
         process.wait()
 
 
-def print_to_pdf(executable: str, url: str, no_sandbox: bool = False) -> bytes:
-    """Print ``url`` to PDF bytes with a headless browser at ``executable``."""
+@contextmanager
+def launch_chromium(
+    executable: str, no_sandbox: bool = False, extra_flags: Sequence[str] = ()
+) -> Generator[DevToolsConnection]:
+    """Run a headless browser for the duration of the block."""
     cmd = [
         executable,
+        *(["--no-sandbox"] if no_sandbox else []),
         "--headless",
         "--disable-gpu",
         "--remote-debugging-port=0",
+        *extra_flags,
         "about:blank",
     ]
-    if no_sandbox:
-        cmd.insert(1, "--no-sandbox")
     try:
         process = subprocess.Popen(
             cmd,
@@ -293,19 +328,23 @@ def print_to_pdf(executable: str, url: str, no_sandbox: bool = False) -> bytes:
     ).start()
     try:
         devtools_url = _wait_for_devtools_url(process, devtools_urls)
-        # The PDF arrives base64-encoded in a single message, often megabytes.
+        # A PDF arrives base64-encoded in a single message, often megabytes.
         # A proxy from the environment would only get in the way of loopback.
         with connect(devtools_url, max_size=None, proxy=None) as websocket:
-            devtools = DevToolsConnection(
+            yield DevToolsConnection(
                 websocket, time.monotonic() + _PRINT_TIMEOUT_SECONDS
             )
-            pdf = print_page(devtools, url)
             websocket.send(json.dumps({"id": 0, "method": "Browser.close"}))
         _wait_or_kill(process)
-        return pdf
     except (OSError, WebSocketException) as exc:
         raise RuntimeError(f"Lost the connection to Chromium: {exc}") from exc
     finally:
         if process.poll() is None:
             process.terminate()
             _wait_or_kill(process)
+
+
+def print_to_pdf(executable: str, url: str, no_sandbox: bool = False) -> bytes:
+    """Print ``url`` to PDF bytes with a headless browser at ``executable``."""
+    with launch_chromium(executable, no_sandbox) as devtools:
+        return print_page(devtools, url)
