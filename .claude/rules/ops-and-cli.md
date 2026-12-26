@@ -42,6 +42,11 @@ No op writes `deck.py` yet.
 
 - Output is deterministic, so writing the same deck twice gives the same text.
 - A write is refused unless the new source evaluates to an equal deck.
+- Outside `main()` only imports change: missing ones are added, unused inkflow names are removed.
+  Mixed line endings become those of the first line.
+  The equality check cannot notice damage there, because the new `main()` calls no helpers.
+- `DeckModule.source` has `\n` line endings, the text `write` returns has those of the file.
+  Hash `DeckModule.content`, never the source.
 - `deck.py` is evaluated under `DECK_MODULE`, shared with `server.load_deck`.
 
 `outline.py` reports values as written, with `None` for inherited,

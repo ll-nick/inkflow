@@ -4,18 +4,23 @@ The writer regenerates the body of ``main()`` from the evaluated deck. The body
 depends only on the deck: every class has one fixed spelling, and the layout is the
 one ruff's formatter produces, so writing the same deck twice gives the same text.
 Whatever ``main()`` held beyond the deck (comments, helper calls, loops) is lost.
-Everything outside ``main()`` stays as written, except the first
-``from inkflow import ...``, which the writer keeps in step with the names the module
-uses.
+Everything outside ``main()`` stays as written, except for the imports: missing ones
+are added, and names the module no longer uses leave the first
+``from inkflow import ...``.
 """
 
 from __future__ import annotations
 
 import ast
+import codecs
 import dataclasses
 import enum
+import io
+import itertools
 import math
+import re
 import sys
+import tokenize
 import types
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
@@ -25,6 +30,7 @@ from typing import TYPE_CHECKING, TypeAlias, cast
 import inkflow
 from inkflow.enums import Easing, Trigger
 from inkflow.manifest import Deck, Inline
+from inkflow.themes import Theme
 
 if TYPE_CHECKING:
     from _typeshed import DataclassInstance
@@ -170,9 +176,8 @@ def _block_string(text: str) -> str:
             escaped.append(character)
         else:
             escaped.append(repr(character)[1:-1])
-    body = "".join(escaped).replace('"""', '""\\"')
-    if body.endswith('"'):
-        body = body[:-1] + '\\"'
+    # A quote that would end the literal: the third in a row, or the last character.
+    body = re.sub(r'(?<="")"|"\Z', r'\\"', "".join(escaped))
     return '"""\\\n' + body + '"""'
 
 
@@ -200,7 +205,8 @@ def structure(value: object) -> object:
 
     Classes compare by module and qualified name, so a class defined in ``deck.py``
     matches itself across two evaluations; numbers compare by value, so ``60`` equals a
-    ``60.0`` default; an object that defines no ``__eq__`` (a theme) compares by state.
+    ``60.0`` default; an object that defines no ``__eq__`` (a theme) compares by state,
+    and a theme also by the values it takes from its class.
     """
     cls = type(value)
     if dataclasses.is_dataclass(value) and not isinstance(value, type):
@@ -227,7 +233,12 @@ def structure(value: object) -> object:
         return (_type_key(cls), value)
     if isinstance(value, (int, float)):
         return ("number", float(value))
-    state = cast("dict[str, object]", vars(value))
+    if not hasattr(value, "__dict__"):
+        raise WriteError(f"cannot write the {cls.__qualname__} value {value!r}")
+    state = dict(cast("dict[str, object]", vars(value)))
+    if isinstance(value, Theme):
+        for name in Theme.__annotations__:
+            state[name] = cast("object", getattr(value, name))
     return (
         _type_key(cls),
         tuple(sorted((name, structure(item)) for name, item in state.items())),
@@ -360,15 +371,22 @@ class _Renderer:
     def _stateless_node(self, value: object) -> _Node:
         """An object without fields, such as a theme, is written as a bare call."""
         if cast("dict[str, object]", getattr(value, "__dict__", {})):
-            raise WriteError(f"cannot write the {type(value).__qualname__} instance")
+            raise WriteError(
+                f"cannot write {type(value).__qualname__}(...), because only objects "
+                + "without attributes of their own can be written; set the values in "
+                + "the class body instead"
+            )
         return _Atom(self._spell(type(value)) + "()")
 
 
 # ── Module ─────────────────────────────────────────────────────────────────────
 
 
-def evaluate(source: str, path: Path) -> Deck:
-    """The deck ``source`` evaluates to, run as ``path`` under `DECK_MODULE`."""
+def evaluate(source: str, path: Path, *, rewritten: bool = False) -> Deck:
+    """The deck ``source`` evaluates to, run as ``path`` under `DECK_MODULE`.
+
+    A ``rewritten`` source must also call the ``def main()`` that was rewritten.
+    """
     module = types.ModuleType(DECK_MODULE)
     module.__file__ = str(path)
     previous = sys.modules.get(DECK_MODULE)
@@ -379,6 +397,8 @@ def evaluate(source: str, path: Path) -> Deck:
         main = cast("Callable[[], object] | None", module.__dict__.get("main"))
         if main is None:
             raise WriteError(f"{path.name} must define a main() -> Deck function")
+        if rewritten:
+            _check_main_is_called(source, main)
         deck = main()
     finally:
         if previous is None:
@@ -391,10 +411,54 @@ def evaluate(source: str, path: Path) -> Deck:
 
 
 def _main_function(tree: ast.Module) -> ast.FunctionDef:
-    for statement in tree.body:
+    # The last definition is the one Python calls.
+    for statement in reversed(tree.body):
         if isinstance(statement, ast.FunctionDef) and statement.name == "main":
             return statement
     raise WriteError("deck.py must define main() at the top level")
+
+
+def _check_main_is_called(source: str, main: object) -> None:
+    """Refuse a ``main`` other than the function the writer rewrites.
+
+    Rewriting a function that is not called loses its slides and still evaluates to
+    the same deck.
+    """
+    definition = _main_function(ast.parse(source))
+    first_line = min(node.lineno for node in (definition, *definition.decorator_list))
+    if (
+        not isinstance(main, types.FunctionType)
+        or main.__module__ != DECK_MODULE
+        or main.__code__.co_firstlineno != first_line
+    ):
+        raise WriteError(
+            "main is not the function that def main() defines; "
+            + "it is set again or replaced by a decorator"
+        )
+
+
+def _check_changes_nothing_outside(main: ast.FunctionDef) -> None:
+    """Refuse a ``main()`` that sets attributes of something it did not create.
+
+    The rewritten one would not, and comparing the decks misses it when the changed
+    class is imported, because both evaluations share that class.
+    """
+    created = {
+        node.id
+        for node in ast.walk(main)
+        if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store)
+    }
+    for node in ast.walk(main):
+        if not isinstance(node, ast.Attribute) or isinstance(node.ctx, ast.Load):
+            continue
+        root = node.value
+        while isinstance(root, (ast.Attribute, ast.Subscript)):
+            root = root.value
+        if isinstance(root, ast.Name) and root.id not in created:
+            raise WriteError(
+                f"main() sets {ast.unparse(node)}, which would be lost; "
+                + "set it outside main()"
+            )
 
 
 def _is_docstring(statement: ast.stmt) -> bool:
@@ -405,19 +469,43 @@ def _is_docstring(statement: ast.stmt) -> bool:
     )
 
 
+def _split_lines(source: str) -> list[str]:
+    """Lines as Python counts them: ``str.splitlines`` also breaks at a form feed."""
+    return io.StringIO(source).readlines()
+
+
+def _split_at(line: str, column: int) -> tuple[str, str]:
+    """``line`` around ``column``, a UTF-8 byte offset as ``ast`` reports it."""
+    encoded = line.encode()
+    return encoded[:column].decode(), encoded[column:].decode()
+
+
+def _kept_head(source: str, main: ast.FunctionDef, indent: str) -> list[str]:
+    """The lines before the regenerated body: up to ``def main()`` and its docstring."""
+    lines = _split_lines(source)
+    first = main.body[0]
+    head = lines[: first.lineno - 1]
+    before_first, _ = _split_at(lines[first.lineno - 1], first.col_offset)
+    if before_first.strip():
+        head.append(before_first.rstrip() + "\n")
+    if not _is_docstring(first) or len(main.body) == 1:
+        return head
+    _, after = _split_at(
+        lines[cast("int", first.end_lineno) - 1], cast("int", first.end_col_offset)
+    )
+    comment = f"  {after.strip()}" if after.lstrip().startswith("#") else ""
+    docstring = cast("str", ast.get_source_segment(source, first))
+    return [*head, f"{indent}{docstring}{comment}\n"]
+
+
 def _with_body(source: str, deck: Deck) -> tuple[str, frozenset[Import]]:
     """``source`` with ``main()`` returning ``deck``, keeping its docstring."""
     main = _main_function(ast.parse(source))
-    lines = source.splitlines(keepends=True)
-    first = main.body[0]
-    if _is_docstring(first) and len(main.body) > 1:
-        start = cast("int", first.end_lineno)
-    else:
-        start = first.lineno - 1
-    end = cast("int", main.end_lineno)
-    rendered = render_return(deck, " " * main.col_offset + INDENT)
+    indent = " " * main.col_offset + INDENT
+    rendered = render_return(deck, indent)
     body = [line + "\n" for line in rendered.lines]
-    return "".join([*lines[:start], *body, *lines[end:]]), rendered.imports
+    tail = _split_lines(source)[cast("int", main.end_lineno) :]
+    return "".join([*_kept_head(source, main, indent), *body, *tail]), rendered.imports
 
 
 def _import_order(name: str) -> tuple[int, str]:
@@ -440,35 +528,88 @@ def _import_lines(module: str, names: set[str]) -> list[str]:
 
 
 def _is_owned(statement: ast.stmt) -> bool:
-    """The ``from inkflow import ...`` the writer maintains (no aliases)."""
+    """The ``from inkflow import ...`` the writer maintains (no aliases, no star)."""
     return (
         isinstance(statement, ast.ImportFrom)
         and statement.module == "inkflow"
         and statement.level == 0
-        and all(alias.asname is None for alias in statement.names)
+        and all(alias.asname is None and alias.name != "*" for alias in statement.names)
     )
+
+
+def _names_in_use(tree: ast.Module) -> set[str]:
+    """Every name the module mentions, also inside a string outside the body of
+    ``main()``, which can be a quoted annotation or an entry of ``__all__``."""
+    in_body = {
+        id(node)
+        for statement in _main_function(tree).body
+        for node in ast.walk(statement)
+    }
+    used: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Name):
+            used.add(node.id)
+        elif (
+            isinstance(node, ast.Constant)
+            and isinstance(node.value, str)
+            and id(node) not in in_body
+        ):
+            used.update(re.findall(r"\w+", node.value))
+    return used
+
+
+def _bound_names(statement: ast.Import | ast.ImportFrom) -> set[str]:
+    if (
+        isinstance(statement, ast.ImportFrom)
+        and statement.module == "inkflow"
+        and statement.names[0].name == "*"
+    ):
+        return set(inkflow.__all__)
+    return {(alias.asname or alias.name).split(".")[0] for alias in statement.names}
+
+
+def _replace_statement(lines: list[str], statement: ast.stmt, new: str) -> list[str]:
+    """``lines`` with ``statement`` replaced by ``new``, or removed if that is empty.
+
+    What shares a line with the statement stays. If something does, the statement is
+    not removed, because its separator would be left behind.
+    """
+    start, end = statement.lineno - 1, cast("int", statement.end_lineno)
+    before, _ = _split_at(lines[start], statement.col_offset)
+    _, after = _split_at(lines[end - 1], cast("int", statement.end_col_offset))
+    if not new:
+        return lines if before or after.strip() else [*lines[:start], *lines[end:]]
+    replaced = _split_lines(before + new + after)
+    return [*lines[:start], *replaced, *lines[end:]]
 
 
 def _with_imports(source: str, needed: frozenset[Import]) -> str:
     """``source`` importing what ``needed`` names, without inkflow names it no longer
     uses."""
     tree = ast.parse(source)
-    lines = source.splitlines(keepends=True)
-    used = {node.id for node in ast.walk(tree) if isinstance(node, ast.Name)}
+    lines = _split_lines(source)
     owned: ast.ImportFrom | None = None
     bound: set[str] = set()
-    insert_at = 0
+    header = itertools.takewhile(lambda line: line.startswith("#"), lines)
+    insert_at = sum(1 for _ in header)
     for statement in tree.body:
         if owned is None and _is_owned(statement):
             owned = cast("ast.ImportFrom", statement)
         elif isinstance(statement, (ast.Import, ast.ImportFrom)):
-            bound.update(
-                (alias.asname or alias.name).split(".")[0] for alias in statement.names
-            )
+            bound |= _bound_names(statement)
         if isinstance(statement, (ast.Import, ast.ImportFrom)) or (
             statement is tree.body[0] and _is_docstring(statement)
         ):
             insert_at = cast("int", statement.end_lineno)
+    # A statement that shares the last import's line can continue below it.
+    insert_at = max(
+        (
+            cast("int", statement.end_lineno)
+            for statement in tree.body
+            if statement.lineno <= insert_at
+        ),
+        default=insert_at,
+    )
     added = [
         line
         for item in sorted(needed)
@@ -477,14 +618,17 @@ def _with_imports(source: str, needed: frozenset[Import]) -> str:
     ]
     names = {item.name for item in needed if item.module == "inkflow"} - bound
     if owned is not None:
-        names |= {alias.name for alias in owned.names if alias.name in used}
-        start, end = owned.lineno - 1, cast("int", owned.end_lineno)
-        replacement = _import_lines("inkflow", names) if names else []
-        lines[start:end] = replacement
-        if start < insert_at:
-            insert_at += len(replacement) - (end - start)
+        imported = {alias.name for alias in owned.names}
+        names |= imported & _names_in_use(tree)
+        if names != imported:
+            new = "".join(_import_lines("inkflow", names)).rstrip("\n") if names else ""
+            line_count = len(lines)
+            lines = _replace_statement(lines, owned, new)
+            insert_at += len(lines) - line_count
     elif names:
         added = [*_import_lines("inkflow", names), *added]
+    if added and insert_at and not lines[insert_at - 1].endswith("\n"):
+        lines[insert_at - 1] += "\n"
     lines[insert_at:insert_at] = added
     return "".join(lines)
 
@@ -494,24 +638,63 @@ class DeckModule:
     """A ``deck.py``: its source and the deck it evaluates to."""
 
     path: Path
-    source: str
+    content: bytes
+    """The file as read. `write` keeps its line endings and byte order mark."""
     deck: Deck
 
     @classmethod
     def load(cls, path: Path) -> DeckModule:
-        source = path.read_text(encoding="utf-8")
-        return cls(path, source, evaluate(source, path))
+        content = path.read_bytes()
+        return cls(path, content, evaluate(_decode(path, content), path))
+
+    @property
+    def source(self) -> str:
+        """``content`` as Python sees it, with ``\\n`` line endings."""
+        return _decode(self.path, self.content)
 
     def write(self, deck: Deck) -> str:
-        """The source of ``deck.py`` with ``main()`` returning ``deck``.
+        """The new text of ``deck.py`` with ``main()`` returning ``deck``.
 
         Raises `WriteError` when the new source would not evaluate to ``deck``.
         """
         written = self._source_for(deck)
-        if structure(evaluate(written, self.path)) != structure(deck):
+        _check_changes_nothing_outside(_main_function(ast.parse(self.source)))
+        try:
+            evaluated = evaluate(written, self.path, rewritten=True)
+        except WriteError:
+            raise
+        except Exception as exc:
+            raise WriteError(f"the written deck.py does not run: {exc!r}") from exc
+        if structure(evaluated) != structure(deck):
             raise WriteError("the written deck.py does not evaluate to the same deck")
-        return written
+        return self._file_text(written)
+
+    @property
+    def _text(self) -> str:
+        return self.content.decode()
+
+    def _file_text(self, source: str) -> str:
+        """``source`` with the byte order mark and the line ending of the file."""
+        ending = re.search("\r\n|\r|\n", self._text)
+        mark = "\ufeff" if self.content.startswith(codecs.BOM_UTF8) else ""
+        return mark + source.replace("\n", ending[0] if ending else "\n")
 
     def _source_for(self, deck: Deck) -> str:
-        with_body, needed = _with_body(self.source, deck)
-        return _with_imports(with_body, needed)
+        try:
+            with_body, needed = _with_body(self.source, deck)
+            return _with_imports(with_body, needed)
+        except SyntaxError as exc:
+            raise WriteError(f"main() cannot be rewritten: {exc}") from exc
+
+
+def _decode(path: Path, content: bytes) -> str:
+    try:
+        # A coding line counts even if the bytes are valid UTF-8, because Python
+        # would read the text written back in the declared encoding.
+        encoding, _ = tokenize.detect_encoding(io.BytesIO(content).readline)
+        text = content.decode("utf-8-sig")
+    except (SyntaxError, UnicodeDecodeError) as exc:
+        raise WriteError(f"{path.name} is not saved as UTF-8") from exc
+    if encoding not in ("utf-8", "utf-8-sig"):
+        raise WriteError(f"{path.name} declares the encoding {encoding}, not UTF-8")
+    return text.replace("\r\n", "\n").replace("\r", "\n")

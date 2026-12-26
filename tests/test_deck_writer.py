@@ -1,6 +1,7 @@
 # ruff: noqa: E501  (expected source is laid out for the top level, 88 wide)
 from __future__ import annotations
 
+import codecs
 import dataclasses
 import subprocess
 import sys
@@ -17,6 +18,7 @@ from inkflow import (
     Inline,
     Overlay,
     Slide,
+    Theme,
     Trigger,
     animations,
     transitions,
@@ -164,6 +166,9 @@ class TestValues:
             'Ends in a quote "\n',
             "No trailing newline\nhere",
             'Three """ quotes\n',
+            'Ends in three\n"""',
+            'Ends in five\n"""""',
+            'Ends in a backslash and a quote\n\\"',
             "A backslash \\ and a tab\t\n",
         ],
     )
@@ -224,7 +229,8 @@ _DECKS = [_REPO / "demo" / "deck.py", *sorted((_REPO / "tests" / "decks").glob("
 
 def _module(tmp_path: Path, source: str) -> DeckModule:
     path = tmp_path / "deck.py"
-    _ = path.write_text(textwrap.dedent(source), encoding="utf-8")
+    # Bytes, because text mode would write CRLF on Windows.
+    _ = path.write_bytes(textwrap.dedent(source).encode())
     return DeckModule.load(path)
 
 
@@ -270,7 +276,7 @@ class TestModule:
     ) -> None:
         original = DeckModule.load(path)
         written = original.write(original.deck)
-        _ = (tmp_path / "deck.py").write_text(written, encoding="utf-8")
+        _ = (tmp_path / "deck.py").write_bytes(written.encode())
 
         module = DeckModule.load(tmp_path / "deck.py")
 
@@ -362,7 +368,342 @@ class TestModule:
             _ = module.write(module.deck)
 
 
+class TestFileForms:
+    @pytest.mark.parametrize(
+        "content",
+        [
+            textwrap.dedent(_WRITTEN).replace("\n", "\r\n").encode(),
+            textwrap.dedent(_WRITTEN).replace("\n", "\r").encode(),
+            codecs.BOM_UTF8 + textwrap.dedent(_WRITTEN).encode(),
+        ],
+        ids=["crlf", "cr", "byte-order-mark"],
+    )
+    def test_line_endings_and_byte_order_mark_are_kept(
+        self, tmp_path: Path, content: bytes
+    ) -> None:
+        path = tmp_path / "deck.py"
+        path.write_bytes(content)
+        module = DeckModule.load(path)
+
+        assert module.write(module.deck).encode() == content
+
+    @pytest.mark.parametrize(
+        ("head", "expected"),
+        [
+            ("def main(): ", "def main():\n"),
+            ("def main(ä=1): ", "def main(ä=1):\n"),
+            ('def main():\n\t"Ü."\n\t', 'def main():\n    "Ü."\n'),
+            ('def main():\n  "Ü." \\\n  ; ', 'def main():\n    "Ü."\n'),
+            ('def main(): "Ü."; ', 'def main():\n    "Ü."\n'),
+            ('def main():\n    "Ü."; ', 'def main():\n    "Ü."\n'),
+            ('def main():\n    "Ü."  # why\n    ', 'def main():\n    "Ü."  # why\n'),
+        ],
+    )
+    def test_unusual_layouts_of_main(
+        self, tmp_path: Path, head: str, expected: str
+    ) -> None:
+        prelude = "from inkflow import Deck, Slide\n"
+        statement = 'return Deck(slides=[Slide("a")])\n'
+        module = _module(tmp_path, prelude + head + statement)
+
+        written = module.write(module.deck)
+
+        assert written == prelude + expected + "    " + statement
+        rewritten = _module(tmp_path, written)
+        assert rewritten.write(rewritten.deck) == written
+
+    @pytest.mark.parametrize("separator", ["\f", "\u2028"])
+    def test_only_python_line_breaks_count(
+        self, tmp_path: Path, separator: str
+    ) -> None:
+        source = (
+            f"from inkflow import Deck\n# {separator}\n\n\n"
+            + "def main():\n    return Deck()\n"
+        )
+        module = _module(tmp_path, source)
+
+        assert module.write(module.deck) == source
+
+    def test_mixed_line_endings_become_those_of_the_first_line(
+        self, tmp_path: Path
+    ) -> None:
+        path = tmp_path / "deck.py"
+        text = textwrap.dedent(_WRITTEN)
+        path.write_bytes(text.replace("\n", "\r\n", 1).encode())
+        module = DeckModule.load(path)
+
+        assert module.write(module.deck) == text.replace("\n", "\r\n")
+
+    def test_the_last_main_is_the_one_rewritten(self, tmp_path: Path) -> None:
+        old = (
+            "from inkflow import Deck, Slide\n\n\ndef main():\n    return Deck()\n\n\n"
+        )
+        module = _module(
+            tmp_path,
+            old + 'def main():\n    return Deck(slides=[Slide(n) for n in "ab"])\n',
+        )
+
+        assert module.write(module.deck) == (
+            old + 'def main():\n    return Deck(slides=[Slide("a"), Slide("b")])\n'
+        )
+
+    @pytest.mark.parametrize(
+        "rebinding",
+        [
+            "main = short",
+            "if True:\n    main = short",
+            "if True:\n    def main():\n        return Deck()",
+            "def choose():\n    global main\n    main = short\n\n\nchoose()",
+            "match short:\n    case main:\n        pass",
+            "async def main():\n    return Deck()",
+            "class main(Deck): ...",
+            "main = (lambda main: lambda: main())(main)",
+        ],
+    )
+    def test_a_main_that_is_set_again_is_refused(
+        self, tmp_path: Path, rebinding: str
+    ) -> None:
+        source = (
+            'from inkflow import Deck\n\n\ndef main():\n    return Deck(title="Full")\n'
+            + f"\n\ndef short():\n    return Deck()\n\n\n{rebinding}\n"
+        )
+        module = DeckModule(tmp_path / "deck.py", source.encode(), Deck())
+
+        with pytest.raises(WriteError, match="main is not the function"):
+            _ = module.write(Deck())
+
+    def test_a_decorator_that_returns_main_stays(self, tmp_path: Path) -> None:
+        source = (
+            "from inkflow import Deck\n\n\ndef keep(main):\n    return main\n\n\n"
+            + "@keep\ndef main():\n    return Deck()\n"
+        )
+        module = _module(tmp_path, source)
+
+        assert module.write(module.deck) == source
+
+    def test_a_decorator_that_replaces_main_is_refused(self, tmp_path: Path) -> None:
+        module = _module(
+            tmp_path,
+            "from inkflow import Deck\n\n\ndef wrap(main):\n    return lambda: main()\n"
+            + "\n\n@wrap\ndef main():\n    return Deck()\n",
+        )
+
+        with pytest.raises(WriteError, match="main is not the function"):
+            _ = module.write(module.deck)
+
+    def test_code_after_main_stays(self, tmp_path: Path) -> None:
+        prelude = "from inkflow import Deck\n\n\ndef main():\n    return "
+        tail = "\n\n# Used by hand.\ndef helper():\n    main = 1\n    return main\n"
+        module = _module(tmp_path, prelude + "Deck()\n" + tail)
+
+        assert module.write(Deck(title="T")) == prelude + 'Deck(title="T")\n' + tail
+
+    @pytest.mark.parametrize(
+        "after_main",
+        [
+            'if __name__ == "__main__":\n    print(main())\n',
+            "class Tool:\n    main = 1\n",
+            'NAMES = [main for main in "ab"]\n',
+        ],
+    )
+    def test_other_uses_of_the_name_main_are_accepted(
+        self, tmp_path: Path, after_main: str
+    ) -> None:
+        source = f"from inkflow import Deck\n\n\ndef main():\n    return Deck()\n\n\n{after_main}"
+        module = _module(tmp_path, source)
+
+        assert module.write(module.deck) == source
+
+    @pytest.mark.parametrize(
+        ("setup", "match"),
+        [
+            ("Mine.dark = Palette(accent='#f00')", "main\\(\\) sets Mine.dark"),
+            (
+                "themes.Builtin.font_size = 36",
+                "main\\(\\) sets themes.Builtin.font_size",
+            ),
+            ("tune()", "does not evaluate to the same deck"),
+        ],
+    )
+    def test_a_theme_class_changed_in_main_is_refused(
+        self, tmp_path: Path, setup: str, match: str
+    ) -> None:
+        module = _module(
+            tmp_path,
+            f"""\
+            from inkflow import Deck, Theme, themes
+            from inkflow.themes import Palette
+
+
+            class Mine(Theme): ...
+
+
+            def tune():
+                Mine.font_size = 50
+
+
+            def main():
+                {setup}
+                return Deck(theme=Mine())
+            """,
+        )
+
+        with pytest.raises(WriteError, match=match):
+            _ = module.write(module.deck)
+
+    def test_attributes_of_an_object_main_created_can_be_set(
+        self, tmp_path: Path
+    ) -> None:
+        prelude = "from inkflow import Deck\n\n\ndef main():\n    "
+        module = _module(
+            tmp_path, prelude + 'deck = Deck()\n    deck.title = "T"\n    return deck\n'
+        )
+
+        assert module.write(module.deck) == prelude + 'return Deck(title="T")\n'
+
+    def test_a_layout_that_cannot_be_rewritten_is_refused(self, tmp_path: Path) -> None:
+        module = _module(
+            tmp_path,
+            'from inkflow import Deck\ndef main(): \\\n  "doc"; return Deck()\n',
+        )
+
+        with pytest.raises(WriteError, match="cannot be rewritten"):
+            _ = module.write(module.deck)
+
+    def test_a_theme_with_state_is_refused(self) -> None:
+        theme = Theme()
+        vars(theme)["accent"] = "red"
+        with pytest.raises(WriteError, match="in the class body"):
+            _ = render_return(Deck(theme=theme), "")
+
+    def test_a_value_that_cannot_be_compared_is_refused(self) -> None:
+        with pytest.raises(WriteError, match="object value"):
+            _ = structure(object())
+
+    def test_a_file_that_is_not_utf_8_is_refused(self, tmp_path: Path) -> None:
+        path = tmp_path / "deck.py"
+        path.write_bytes("# coding: latin-1\n# é\n".encode("latin-1"))
+
+        with pytest.raises(WriteError, match="UTF-8"):
+            _ = DeckModule.load(path)
+
+    def test_a_file_that_declares_another_encoding_is_refused(
+        self, tmp_path: Path
+    ) -> None:
+        path = tmp_path / "deck.py"
+        path.write_bytes(b"# coding: cp1252\nfrom inkflow import Deck\n")
+
+        with pytest.raises(WriteError, match="declares the encoding cp1252"):
+            _ = DeckModule.load(path)
+
+    def test_a_written_deck_that_does_not_run_is_refused(self, tmp_path: Path) -> None:
+        module = _module(
+            tmp_path,
+            """\
+            import sys
+
+            from inkflow import Deck
+
+            if hasattr(sys, "_inkflow_test_ran"):
+                raise RuntimeError("only runs once")
+            sys._inkflow_test_ran = True
+
+
+            def main():
+                return Deck()
+            """,
+        )
+        try:
+            with pytest.raises(WriteError, match="only runs once"):
+                _ = module.write(module.deck)
+        finally:
+            del sys._inkflow_test_ran  # pyright: ignore[reportAttributeAccessIssue]
+
+
 class TestImports:
+    @pytest.mark.parametrize(
+        "imports",
+        [
+            "from inkflow import *\n",
+            "from inkflow import (  # noqa: I001\n    Slide,\n    Deck,  # both\n)\n",
+        ],
+    )
+    def test_an_import_with_the_right_names_stays_as_written(
+        self, tmp_path: Path, imports: str
+    ) -> None:
+        source = imports + '\n\ndef main():\n    return Deck(slides=[Slide("a")])\n'
+        module = _module(tmp_path, source)
+
+        assert module.write(module.deck) == source
+
+    @pytest.mark.parametrize(
+        ("before", "after"),
+        [
+            (
+                "from inkflow import Deck, Slide; import os  # ü",
+                "from inkflow import Deck; import os  # ü",
+            ),
+            (
+                "import os; from inkflow import Deck, Slide",
+                "import os; from inkflow import Deck",
+            ),
+            (
+                "from inkflow import Deck, Slide, Theme\n__all__ = ['Theme']",
+                "from inkflow import Deck, Theme\n__all__ = ['Theme']",
+            ),
+            (
+                "from inkflow import Deck, Slide\ndef f(s: 'list[Slide]'): ...",
+                "from inkflow import Deck, Slide\ndef f(s: 'list[Slide]'): ...",
+            ),
+            (
+                "from inkflow import Deck as D\nfrom inkflow import Deck, Slide\nX = D()",
+                "from inkflow import Deck as D\nfrom inkflow import Deck\nX = D()",
+            ),
+            (
+                "from inkflow import Slide; import os\nfrom inkflow import *",
+                "from inkflow import Slide; import os\nfrom inkflow import *",
+            ),
+            (
+                "import os; from inkflow import Slide\nfrom inkflow import *",
+                "import os; from inkflow import Slide\nfrom inkflow import *",
+            ),
+            (
+                "from inkflow import Deck, Slide, Theme\nX = 1",
+                "from inkflow import Deck\nX = 1",
+            ),
+            (
+                "from inkflow import Slide\nfrom inkflow import *",
+                "from inkflow import *",
+            ),
+        ],
+    )
+    def test_code_outside_main_keeps_what_it_needs(
+        self, tmp_path: Path, before: str, after: str
+    ) -> None:
+        body = '\n\n\ndef main():\n    return Deck(slides=[Slide("a")])\n'
+        module = _module(tmp_path, before + body)
+
+        assert module.write(Deck()) == (
+            after + "\n\n\ndef main():\n    return Deck()\n"
+        )
+
+    @pytest.mark.parametrize(
+        "imports",
+        [
+            "from inkflow import Deck as D\n",
+            "from inkflow import Deck as D\nfrom math import *\n",
+        ],
+    )
+    def test_an_alias_or_another_star_import_does_not_bind_deck(
+        self, tmp_path: Path, imports: str
+    ) -> None:
+        main = "\n\ndef main():\n    return "
+        module = _module(tmp_path, imports + main + "D()\n")
+
+        assert module.write(module.deck) == (
+            imports + "from inkflow import Deck\n" + main + "Deck()\n"
+        )
+
     def test_unused_inkflow_names_go_and_needed_ones_come(self, tmp_path: Path) -> None:
         module = _module(
             tmp_path,
@@ -384,6 +725,81 @@ class TestImports:
 
         assert written.startswith(
             "from inkflow import Deck, Slide, animations, transitions\n"
+        )
+
+    def test_slide_text_does_not_count_as_using_a_name(self, tmp_path: Path) -> None:
+        main = '\n\ndef main():\n    return Deck(title="My Theme")\n'
+        module = _module(tmp_path, "from inkflow import Deck, Theme\n" + main)
+
+        assert module.write(module.deck) == "from inkflow import Deck\n" + main
+
+    def test_an_import_is_added_below_a_lone_docstring(self, tmp_path: Path) -> None:
+        main = "\n\ndef main():\n    "
+        module = _module(
+            tmp_path,
+            '"""My talk."""\n'
+            + main
+            + "from inkflow import Deck\n\n    return Deck()\n",
+        )
+
+        assert module.write(module.deck) == (
+            '"""My talk."""\nfrom inkflow import Deck\n' + main + "return Deck()\n"
+        )
+
+    def test_an_import_is_added_after_a_last_line_without_newline(
+        self, tmp_path: Path
+    ) -> None:
+        main = "from inkflow import Deck\n\n\ndef main():\n    return Deck()\n\n\nimport os"
+        module = _module(tmp_path, main)
+
+        assert module.write(Deck(transition=External())).endswith(
+            f"import os\nfrom {__name__} import External\n"
+        )
+
+    def test_an_import_is_added_below_a_statement_on_the_last_import_line(
+        self, tmp_path: Path
+    ) -> None:
+        head = 'import inkflow; X = """\na"""\n'
+        main = "\n\ndef main():\n    return "
+        module = _module(tmp_path, head + main + "inkflow.Deck()\n")
+
+        assert module.write(module.deck) == (
+            head + "from inkflow import Deck\n" + main + "Deck()\n"
+        )
+
+    def test_an_import_is_added_below_the_header_comment(self, tmp_path: Path) -> None:
+        header = "#!/usr/bin/env python3\n# My talk, CC-BY\n"
+        main = "\n\ndef main():\n    "
+        local = "from inkflow import Deck\n\n    "
+        module = _module(tmp_path, header + main + local + "return Deck()\n")
+
+        assert module.write(module.deck) == (
+            header + "from inkflow import Deck\n" + main + "return Deck()\n"
+        )
+
+    @pytest.mark.parametrize("already_imported", [True, False])
+    def test_an_import_is_added_below_one_that_shrinks(
+        self, tmp_path: Path, already_imported: bool
+    ) -> None:
+        external = f"from {__name__} import External\n"
+        existing = external if already_imported else ""
+        after_imports = "\n\ndef helper():\n    return 1\n\n\ndef main():\n    return "
+        module = _module(
+            tmp_path,
+            existing
+            + "from inkflow import (\n    Deck,\n    Slide,\n)\n"
+            + after_imports
+            + 'Deck(slides=[Slide("a")])\n',
+        )
+
+        written = module.write(Deck(transition=External()))
+
+        assert written == (
+            existing
+            + "from inkflow import Deck\n"
+            + ("" if already_imported else external)
+            + after_imports
+            + "Deck(transition=External())\n"
         )
 
     def test_an_import_is_added_when_inkflow_is_not_imported_by_name(
