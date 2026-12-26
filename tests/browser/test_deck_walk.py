@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from collections.abc import Generator
 from dataclasses import dataclass, field
+from itertools import pairwise
 from pathlib import Path
 
 import pytest
@@ -23,6 +24,10 @@ pytestmark = pytest.mark.browser
 
 _DECK_PATHS = sorted((Path(__file__).parents[1] / "decks").glob("*.py"))
 _MAX_STOPS = 500
+
+# Early enough to hit the transition rather than the entry animation after it.
+_LATEST_INTERRUPTION_MS = 200
+_SHORTEST_INTERRUPTIBLE_MS = 100
 
 
 @pytest.fixture
@@ -107,9 +112,12 @@ def _discover_stops(presenter: Presenter) -> list[Position]:
     raise AssertionError(f"the deck has more than {_MAX_STOPS} stops")
 
 
-@pytest.mark.parametrize(
+every_deck = pytest.mark.parametrize(
     "deck_path", _DECK_PATHS, ids=[path.stem for path in _DECK_PATHS]
 )
+
+
+@every_deck
 def test_every_path_to_a_stop_looks_the_same(
     presenter: Presenter, report: DeckReport
 ) -> None:
@@ -131,4 +139,40 @@ def test_every_path_to_a_stop_looks_the_same(
         for stop in (late, early):
             presenter.jump(stop)
             report.check(stop, "jumping")
+    report.fail_on_problems()
+
+
+@every_deck
+def test_interrupting_an_animation_leaves_no_trace(
+    presenter: Presenter, report: DeckReport
+) -> None:
+    stops = _discover_stops(presenter)
+    report.load_references(stops)
+    for key, route in ((Key.ADVANCE, stops), (Key.RETREAT, stops[::-1])):
+        for index, (origin, destination) in enumerate(pairwise(route)):
+            presenter.open(origin)
+            presenter.press(key)
+            duration = presenter.settle()
+            if duration < _SHORTEST_INTERRUPTIBLE_MS:
+                continue
+            interrupt_after = min(duration / 2, _LATEST_INTERRUPTION_MS)
+
+            presenter.open(origin)
+            presenter.press(key)
+            presenter.play(interrupt_after)
+            presenter.press(key)
+            presenter.settle()
+            report.check(destination, f"snapping with {key}")
+
+            presenter.open(origin)
+            presenter.press(key)
+            presenter.play(interrupt_after)
+            presenter.press(key.opposite)
+            presenter.settle()
+            report.check(origin, f"reversing {key}")
+            # What the reversal left behind can stay hidden until the next move.
+            if index > 0:
+                presenter.press(key.opposite)
+                presenter.settle()
+                report.check(route[index - 1], f"moving on after reversing {key}")
     report.fail_on_problems()

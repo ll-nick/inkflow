@@ -36,6 +36,11 @@
         await pendingPromises();
     }
 
+    async function play(frameMs, durationMs) {
+        for (let elapsed = 0; elapsed < durationMs; elapsed += frameMs)
+            await paintFrame(frameMs);
+    }
+
     // The presenter starts a trimmed clip only once its metadata has loaded.
     async function mediaMetadata() {
         const loading = [...stageElement().querySelectorAll("video")].filter(
@@ -209,7 +214,7 @@
 
     window.inkflowProbe = {
         lastCueStep,
-        paintFrame,
+        play,
         problemsAtRest: (step) => [
             ...visibilityProblems(step),
             ...slideBoxProblems(),

@@ -2857,10 +2857,15 @@
     if (!liveParams) return null;
     return liveParams.reverse ? "backward" : "forward";
   }
+  var mountedSlide = null;
+  function mountSlide() {
+    stage3.innerHTML = state.slides.length ? state.slides[state.slideIndex].svg : '<p style="color:var(--accent);padding:2rem">No slides.</p>';
+    mountedSlide = stage3.firstElementChild;
+    fitSlideToStage(mountedSlide);
+  }
   function snapInflight() {
     cancelInflight(true);
-    stage3.innerHTML = state.slides.length ? state.slides[state.slideIndex].svg : '<p style="color:var(--accent);padding:2rem">No slides.</p>';
-    fitSlideToStage(stage3.firstElementChild);
+    mountSlide();
     applyCurrentStepInstant();
     updateStatus();
   }
@@ -3104,8 +3109,7 @@
       updateStatus();
     } : settleContent;
     const swap = () => {
-      stage3.innerHTML = state.slides.length ? state.slides[state.slideIndex].svg : '<p style="color:var(--accent);padding:2rem">No slides.</p>';
-      fitSlideToStage(stage3.firstElementChild);
+      mountSlide();
       initialLand();
     };
     const canReverse = liveInstance?.reverse != null && liveParams != null && liveParams.type === params.type && Boolean(liveParams.reverse) !== Boolean(params.reverse);
@@ -3137,7 +3141,10 @@
       liveParams = params;
       liveSettle = settle2;
       inst2.reverse({ stage: stage3, params, signal: newCtrl.signal }).then(() => {
-        if (!newCtrl.signal.aborted) settleContent();
+        if (!newCtrl.signal.aborted) {
+          if (stage3.firstElementChild !== mountedSlide) mountSlide();
+          settleContent();
+        }
         settle2(true);
       }).catch((error) => {
         reportTransitionFailure(error);
