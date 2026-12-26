@@ -1,4 +1,4 @@
-"""Headless Chromium for PDF export: discovery, and printing over DevTools.
+"""Headless Chromium: discovery, a driver over DevTools, and printing to PDF.
 
 The browser may run sandboxed (flatpak, snap) with its own ``/tmp`` and a partial
 view of the filesystem, so nothing crosses as a file: the page is served over
@@ -8,6 +8,7 @@ loopback, which every sandbox shares, and the PDF comes back in the protocol rep
 from __future__ import annotations
 
 import base64
+import contextlib
 import functools
 import json
 import os
@@ -19,7 +20,7 @@ import subprocess
 import sys
 import threading
 import time
-from collections.abc import Generator
+from collections.abc import Generator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -31,6 +32,7 @@ from websockets.exceptions import WebSocketException
 from websockets.sync.client import connect
 
 from inkflow.logging import logger
+from inkflow.os_compat import kill_process_tree
 
 # ── discovery ─────────────────────────────────────────────────────────────────
 
@@ -123,6 +125,8 @@ def serve_directory(directory: Path) -> Generator[str]:
 # ── DevTools protocol ─────────────────────────────────────────────────────────
 
 _STARTUP_TIMEOUT_SECONDS = 30.0
+_REPLY_TIMEOUT_SECONDS = 30.0
+_LOAD_TIMEOUT_SECONDS = 120.0
 _PRINT_TIMEOUT_SECONDS = 120.0
 _SHUTDOWN_TIMEOUT_SECONDS = 10.0
 
@@ -140,10 +144,9 @@ class MessageChannel(Protocol):
 @dataclass
 class DevToolsConnection:
     """Request/response over a DevTools channel, buffering events that arrive
-    while a reply is awaited so a later `wait_for_event` still sees them."""
+    while something else is awaited so a later `wait_for_event` still sees them."""
 
     channel: MessageChannel
-    deadline: float
     _last_id: int = 0
     _pending_events: list[JsonObject] = field(default_factory=list[JsonObject])
 
@@ -152,6 +155,7 @@ class DevToolsConnection:
         method: str,
         params: JsonObject | None = None,
         session_id: str | None = None,
+        timeout: float = _REPLY_TIMEOUT_SECONDS,
     ) -> JsonObject:
         self._last_id += 1
         request: JsonObject = {
@@ -161,9 +165,10 @@ class DevToolsConnection:
         }
         if session_id is not None:
             request["sessionId"] = session_id
+        deadline = time.monotonic() + timeout
         self.channel.send(json.dumps(request))
         while True:
-            message = self._receive()
+            message = self._receive(deadline, method)
             if message.get("id") != self._last_id:
                 self._pending_events.append(message)
                 continue
@@ -174,53 +179,102 @@ class DevToolsConnection:
             result = message.get("result", {})
             return cast(JsonObject, result) if isinstance(result, dict) else {}
 
-    def wait_for_event(self, method: str, session_id: str) -> JsonObject:
-        while True:
-            if self._pending_events:
-                message = self._pending_events.pop(0)
-            else:
-                message = self._receive()
-            if message.get("method") == method and (
-                message.get("sessionId") == session_id
-            ):
-                return message
+    def wait_for_event(
+        self, method: str, session_id: str, timeout: float = _REPLY_TIMEOUT_SECONDS
+    ) -> JsonObject:
+        def is_awaited(message: JsonObject) -> bool:
+            return (
+                message.get("method") == method
+                and message.get("sessionId") == session_id
+            )
 
-    def _receive(self) -> JsonObject:
-        remaining = max(self.deadline - time.monotonic(), 0.0)
+        for index, message in enumerate(self._pending_events):
+            if is_awaited(message):
+                return self._pending_events.pop(index)
+        deadline = time.monotonic() + timeout
+        while not is_awaited(message := self._receive(deadline, method)):
+            self._pending_events.append(message)
+        return message
+
+    def _receive(self, deadline: float, awaited: str) -> JsonObject:
+        remaining = max(deadline - time.monotonic(), 0.0)
         try:
             parsed = cast(object, json.loads(self.channel.recv(timeout=remaining)))
         except TimeoutError:
-            raise RuntimeError("Chromium did not finish printing in time.") from None
+            raise RuntimeError(f"Chromium did not finish {awaited} in time.") from None
         return cast(JsonObject, parsed) if isinstance(parsed, dict) else {}
+
+
+@dataclass(frozen=True)
+class BrowserTab:
+    """One tab of a running browser."""
+
+    devtools: DevToolsConnection
+    session_id: str
+
+    @classmethod
+    def open(cls, devtools: DevToolsConnection) -> BrowserTab:
+        target = devtools.call("Target.createTarget", {"url": "about:blank"})
+        attached = devtools.call(
+            "Target.attachToTarget", {"targetId": target["targetId"], "flatten": True}
+        )
+        tab = cls(devtools, str(attached["sessionId"]))
+        tab.call("Page.enable")
+        return tab
+
+    def call(
+        self,
+        method: str,
+        params: JsonObject | None = None,
+        timeout: float = _REPLY_TIMEOUT_SECONDS,
+    ) -> JsonObject:
+        return self.devtools.call(method, params, self.session_id, timeout)
+
+    def load(self, url: str) -> None:
+        """Navigate to ``url`` and wait until the page and its fonts have loaded."""
+        navigation = self.call(
+            "Page.navigate", {"url": url}, timeout=_LOAD_TIMEOUT_SECONDS
+        )
+        if error_text := navigation.get("errorText"):
+            raise RuntimeError(f"Chromium could not load {url}: {error_text}")
+        self.devtools.wait_for_event(
+            "Page.loadEventFired", self.session_id, timeout=_LOAD_TIMEOUT_SECONDS
+        )
+        # A web font requested only once layout runs can still be loading when the
+        # load event fires; rendering then would set its text in the fallback font.
+        self.evaluate(
+            "document.fonts.ready.then(() => true)", timeout=_LOAD_TIMEOUT_SECONDS
+        )
+
+    def evaluate(
+        self, expression: str, timeout: float = _REPLY_TIMEOUT_SECONDS
+    ) -> object:
+        """The JSON value of a JavaScript expression, awaited if it is a promise."""
+        reply = self.call(
+            "Runtime.evaluate",
+            {"expression": expression, "awaitPromise": True, "returnByValue": True},
+            timeout=timeout,
+        )
+        if isinstance(raised := reply.get("exceptionDetails"), dict):
+            details = cast(JsonObject, raised)
+            exception = cast(JsonObject, details.get("exception") or {})
+            reason = exception.get("description") or details.get("text")
+            raise RuntimeError(f"The page raised an exception: {reason}")
+        return cast(JsonObject, reply.get("result") or {}).get("value")
 
 
 def print_page(devtools: DevToolsConnection, url: str) -> bytes:
     """Load ``url`` in a fresh tab and return it printed as PDF bytes."""
-    target = devtools.call("Target.createTarget", {"url": "about:blank"})
-    attached = devtools.call(
-        "Target.attachToTarget", {"targetId": target["targetId"], "flatten": True}
-    )
-    session_id = str(attached["sessionId"])
-    devtools.call("Page.enable", session_id=session_id)
-    navigation = devtools.call("Page.navigate", {"url": url}, session_id)
-    if error_text := navigation.get("errorText"):
-        raise RuntimeError(f"Chromium could not load the slides: {error_text}")
-    devtools.wait_for_event("Page.loadEventFired", session_id)
-    # A web font requested only once layout runs can still be loading when the
-    # load event fires; printing then would set its text in the fallback font.
-    devtools.call(
-        "Runtime.evaluate",
-        {"expression": "document.fonts.ready.then(() => true)", "awaitPromise": True},
-        session_id,
-    )
-    printed = devtools.call(
+    tab = BrowserTab.open(devtools)
+    tab.load(url)
+    printed = tab.call(
         "Page.printToPDF",
         {
             "printBackground": True,
             "preferCSSPageSize": True,
             "displayHeaderFooter": False,
         },
-        session_id,
+        timeout=_PRINT_TIMEOUT_SECONDS,
     )
     return base64.b64decode(str(printed["data"]))
 
@@ -257,25 +311,24 @@ def _wait_for_devtools_url(
     return url
 
 
-def _wait_or_kill(process: subprocess.Popen[str]) -> None:
-    try:
-        process.wait(timeout=_SHUTDOWN_TIMEOUT_SECONDS)
-    except subprocess.TimeoutExpired:
-        process.kill()
-        process.wait()
+@contextmanager
+def launch_chromium(
+    executable: str, no_sandbox: bool = False, extra_flags: Sequence[str] = ()
+) -> Generator[DevToolsConnection]:
+    """Run a headless browser for the duration of the block.
 
-
-def print_to_pdf(executable: str, url: str, no_sandbox: bool = False) -> bytes:
-    """Print ``url`` to PDF bytes with a headless browser at ``executable``."""
+    The browser is asked to close when the block ends, and killed if it does not.
+    Killing a flatpak browser can leave one of its sandbox helpers running.
+    """
     cmd = [
         executable,
+        *(["--no-sandbox"] if no_sandbox else []),
         "--headless",
         "--disable-gpu",
         "--remote-debugging-port=0",
+        *extra_flags,
         "about:blank",
     ]
-    if no_sandbox:
-        cmd.insert(1, "--no-sandbox")
     try:
         process = subprocess.Popen(
             cmd,
@@ -283,6 +336,8 @@ def print_to_pdf(executable: str, url: str, no_sandbox: bool = False) -> bytes:
             stderr=subprocess.PIPE,
             text=True,
             errors="replace",
+            # `kill_process_tree` needs the browser to lead its own process group.
+            start_new_session=True,
         )
     except OSError as exc:
         raise RuntimeError(f"Could not start Chromium at {executable}: {exc}") from exc
@@ -293,19 +348,28 @@ def print_to_pdf(executable: str, url: str, no_sandbox: bool = False) -> bytes:
     ).start()
     try:
         devtools_url = _wait_for_devtools_url(process, devtools_urls)
-        # The PDF arrives base64-encoded in a single message, often megabytes.
+        # A PDF arrives base64-encoded in a single message, often megabytes.
         # A proxy from the environment would only get in the way of loopback.
         with connect(devtools_url, max_size=None, proxy=None) as websocket:
-            devtools = DevToolsConnection(
-                websocket, time.monotonic() + _PRINT_TIMEOUT_SECONDS
-            )
-            pdf = print_page(devtools, url)
-            websocket.send(json.dumps({"id": 0, "method": "Browser.close"}))
-        _wait_or_kill(process)
-        return pdf
+            try:
+                yield DevToolsConnection(websocket)
+            finally:
+                # Also after an error: a flatpak browser has helpers outside its
+                # process tree, which only end when it shuts down by itself.
+                with contextlib.suppress(OSError, WebSocketException):
+                    websocket.send(json.dumps({"id": 0, "method": "Browser.close"}))
+                with contextlib.suppress(subprocess.TimeoutExpired):
+                    process.wait(timeout=_SHUTDOWN_TIMEOUT_SECONDS)
     except (OSError, WebSocketException) as exc:
         raise RuntimeError(f"Lost the connection to Chromium: {exc}") from exc
     finally:
+        # Once the browser has exited, its launcher may still be cleaning up, and
+        # killing that would leave flatpak's helpers behind.
         if process.poll() is None:
-            process.terminate()
-            _wait_or_kill(process)
+            kill_process_tree(process)
+
+
+def print_to_pdf(executable: str, url: str, no_sandbox: bool = False) -> bytes:
+    """Print ``url`` to PDF bytes with a headless browser at ``executable``."""
+    with launch_chromium(executable, no_sandbox) as devtools:
+        return print_page(devtools, url)

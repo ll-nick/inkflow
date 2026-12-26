@@ -17,6 +17,7 @@ from typing import cast
 import pytest
 
 from inkflow.chromium import (
+    BrowserTab,
     DevToolsConnection,
     JsonObject,
     _forward_stderr,
@@ -175,7 +176,34 @@ _LOAD_EVENT: JsonObject = {"method": "Page.loadEventFired", "params": {}}
 
 
 def _connection(browser: _ScriptedBrowser) -> DevToolsConnection:
-    return DevToolsConnection(browser, deadline=float("inf"))
+    return DevToolsConnection(browser)
+
+
+def test_waiting_for_an_event_keeps_the_others() -> None:
+    first: JsonObject = {"method": "Log.entryAdded", "params": {}}
+    browser = _ScriptedBrowser(
+        _happy_replies(), events_after={"Page.navigate": [first, _LOAD_EVENT]}
+    )
+    connection = _connection(browser)
+    connection.call("Page.navigate", session_id="S1")
+    connection.wait_for_event("Page.loadEventFired", "S1")
+    assert connection.wait_for_event("Log.entryAdded", "S1")["params"] == {}
+
+
+def test_evaluate_raises_what_the_page_threw() -> None:
+    replies = _happy_replies()
+    replies["Runtime.evaluate"] = {
+        "result": {
+            "result": {"type": "object"},
+            "exceptionDetails": {
+                "text": "Uncaught",
+                "exception": {"description": "TypeError: x is not a function"},
+            },
+        }
+    }
+    tab = BrowserTab.open(_connection(_ScriptedBrowser(replies)))
+    with pytest.raises(RuntimeError, match="x is not a function"):
+        tab.evaluate("x()")
 
 
 class TestPrintPage:
