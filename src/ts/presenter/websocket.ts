@@ -86,7 +86,7 @@ export function requestSync(): void {
 }
 
 export function sendNav(transition?: TransitionData | null): void {
-    if (state._syncingFromServer || !sends()) return;
+    if (!sends()) return;
     postToPeer({
         type: "nav",
         slideIndex: state.slideIndex,
@@ -99,7 +99,7 @@ export function sendNav(transition?: TransitionData | null): void {
 // matching a local same-direction-press snap. Position is unchanged, so this is a
 // separate signal rather than a normal nav.
 export function sendSnap(): void {
-    if (state._syncingFromServer || !sends()) return;
+    if (!sends()) return;
     postToPeer({
         type: "nav",
         slideIndex: state.slideIndex,
@@ -110,9 +110,9 @@ export function sendSnap(): void {
 
 // This window's current position, handed directly to a window-link peer that just
 // asked for it (a sync-request reply). Unlike sendNav this is a direct answer to an
-// explicit request rather than a broadcast, so it isn't gated by
-// sends()/_syncingFromServer — the peer gets the truth regardless of this window's
-// own sync mode, same as the WS server always answers from its last-known position.
+// explicit request rather than a broadcast, so it isn't gated by sends() — the peer
+// gets the truth regardless of this window's own sync mode, same as the WS server
+// always answers from its last-known position.
 export function currentNavMessage(): NavMessage {
     return { type: "nav", slideIndex: state.slideIndex, step: state.step };
 }
@@ -142,21 +142,17 @@ export function applyIncomingPosition(msg: SyncPosition): void {
         // step animation and replay the entry transition). A single-step
         // delta animates; a multi-step jump lands instantly.
         const prevStep = state.step;
-        state._syncingFromServer = true;
         state.step = newStep;
         if (Math.abs(newStep - prevStep) === 1) applyCurrentStep();
         else applyCurrentStepInstant();
-        state._syncingFromServer = false;
         renderPvNext();
         updatePvInfo();
         return;
     }
-    state._syncingFromServer = true;
     state.slideIndex = newIndex;
     state.step = newStep;
     loadSlide(() => {
         if (state.step > 0) applyCurrentStep();
-        state._syncingFromServer = false;
     }, msg.transition ?? null);
     renderPv();
 }

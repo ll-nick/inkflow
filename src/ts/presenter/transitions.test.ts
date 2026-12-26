@@ -53,7 +53,6 @@ beforeEach(() => {
     state.slideIndex = 0;
     state.step = 0;
     state.transitions = [];
-    state._syncingFromServer = false;
     // Clear any pending cancel from a previous test.
     loadSlide(null, { type: "cut", duration: 0 });
 });
@@ -332,24 +331,6 @@ describe("loadSlide interruption", () => {
         expect(crossfadeCount).toBe(1);
 
         vi.useRealTimers();
-    });
-
-    test("_syncingFromServer is cleared when a WS-initiated transition is superseded", () => {
-        // Simulate the websocket position handler: set the flag, then call loadSlide
-        // with a then that would clear it on completion.
-        state._syncingFromServer = true;
-        loadSlide(
-            () => {
-                state._syncingFromServer = false;
-            },
-            { type: "crossfade", duration: 0.5 },
-        );
-
-        // A user keypress supersedes it before the transition completes.
-        loadSlide(null, { type: "cut", duration: 0 });
-
-        // cancel-and-snap ran the crossfade's then, which cleared the flag.
-        expect(state._syncingFromServer).toBe(false);
     });
 });
 

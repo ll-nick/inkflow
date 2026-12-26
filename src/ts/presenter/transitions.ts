@@ -486,9 +486,9 @@ registerTransition("morph", () => new MorphTransition());
 // — elements start in their pre-transition state so the next advance() triggers
 // a real animated transition.
 //
-// `then` runs after the transition completes (or on cancellation). It always
-// runs exactly once so lifecycle callbacks (_syncingFromServer, sendNav) are
-// never left dangling even during rapid navigation.
+// `then` runs at most once, after the transition completes or is cancelled. A
+// failed transition skips it, so cleanup that must always happen does not belong
+// there.
 //
 // Callers set state.step before calling (maxStep is data-derived, so it is known
 // without the DOM); the step is then applied to the fresh content automatically.
@@ -501,9 +501,7 @@ registerTransition("morph", () => new MorphTransition());
 // If the zoom camera is engaged, the slide load waits for a short zoom-out ease
 // (resetCameraThen) and then runs; otherwise it runs straight away. A second
 // load arriving during that ease replaces the parked one (rapid navigation
-// collapses to the final slide), so a parked `then` may be dropped before its
-// body runs — fine, since the only `then` in play is idempotent sync cleanup
-// the replacing load repeats.
+// collapses to the final slide), and the parked `then` is dropped with it.
 export function loadSlide(
     then: (() => void) | null = null,
     transition: TransitionData | null = null,

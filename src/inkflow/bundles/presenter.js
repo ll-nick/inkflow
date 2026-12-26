@@ -24,7 +24,6 @@
     _editActive: 0,
     ws: null,
     windowLink: null,
-    _syncingFromServer: false,
     _laserMode: false
   };
 
@@ -3231,7 +3230,7 @@
     postToPeer({ type: "sync-request" });
   }
   function sendNav(transition) {
-    if (state._syncingFromServer || !sends()) return;
+    if (!sends()) return;
     postToPeer({
       type: "nav",
       slideIndex: state.slideIndex,
@@ -3240,7 +3239,7 @@
     });
   }
   function sendSnap() {
-    if (state._syncingFromServer || !sends()) return;
+    if (!sends()) return;
     postToPeer({
       type: "nav",
       slideIndex: state.slideIndex,
@@ -3266,21 +3265,17 @@
     if (newIndex === state.slideIndex && newStep === state.step) return;
     if (newIndex === state.slideIndex) {
       const prevStep = state.step;
-      state._syncingFromServer = true;
       state.step = newStep;
       if (Math.abs(newStep - prevStep) === 1) applyCurrentStep();
       else applyCurrentStepInstant();
-      state._syncingFromServer = false;
       renderPvNext();
       updatePvInfo();
       return;
     }
-    state._syncingFromServer = true;
     state.slideIndex = newIndex;
     state.step = newStep;
     loadSlide(() => {
       if (state.step > 0) applyCurrentStep();
-      state._syncingFromServer = false;
     }, msg.transition ?? null);
     renderPv();
   }
