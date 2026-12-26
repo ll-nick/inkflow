@@ -70,6 +70,7 @@ class _EditJson(TypedDict):
     before_hash: str | None
     after_hash: str
     detail: str
+    diff: str | None
 
 
 class _ResultJson(TypedDict):
@@ -152,6 +153,50 @@ class TestChangeSet:
         target = _write(tmp_path / "f.txt", "old")
         ChangeSet.from_contents("s", {target: "new"}).apply()
         assert [path.name for path in tmp_path.iterdir()] == ["f.txt"]
+
+
+class TestDiff:
+    def test_shows_changed_lines(self, tmp_path: Path) -> None:
+        target = tmp_path / "f.txt"
+        target.write_bytes(b"one\ntwo\n")
+        (edit,) = ChangeSet.from_contents("s", {target: "one\n2"}).edits
+        assert edit.diff("f.txt") == textwrap.dedent("""\
+            --- a/f.txt
+            +++ b/f.txt
+            @@ -1,2 +1,2 @@
+             one
+            -two
+            +2
+            \\ No newline at end of file
+            """)
+
+    def test_shows_changed_line_endings(self, tmp_path: Path) -> None:
+        target = tmp_path / "f.txt"
+        target.write_bytes(b"one\r\n")
+        (edit,) = ChangeSet.from_contents("s", {target: "one\n"}).edits
+        assert edit.diff("f.txt").endswith("@@ -1 +1 @@\n-one\r\n+one\n")
+
+    @pytest.mark.parametrize("separator", ["\f", "\u2028", "\r"])
+    def test_only_newlines_end_a_line(self, tmp_path: Path, separator: str) -> None:
+        target = tmp_path / "f.txt"
+        target.write_bytes(f"a{separator}b\n".encode())
+        new = f"a{separator}c\n"
+        (edit,) = ChangeSet.from_contents("s", {target: new}).edits
+        assert edit.diff("f.txt").endswith(f"@@ -1 +1 @@\n-a{separator}b\n+{new}")
+
+    def test_a_file_that_is_not_utf_8_can_be_shown(self, tmp_path: Path) -> None:
+        target = tmp_path / "f.txt"
+        target.write_bytes("é\n".encode("latin-1"))
+        (edit,) = ChangeSet.from_contents("s", {target: "é\n"}).edits
+        assert edit.diff("/abs/f.txt") == (
+            "--- a/abs/f.txt\n+++ b/abs/f.txt\n@@ -1 +1 @@\n-\ufffd\n+é\n"
+        )
+
+    def test_a_new_file_is_compared_with_nothing(self, tmp_path: Path) -> None:
+        (edit,) = ChangeSet.from_contents("s", {tmp_path / "f.txt": "one\n"}).edits
+        assert edit.diff("f.txt") == (
+            "--- /dev/null\n+++ b/f.txt\n@@ -0,0 +1 @@\n+one\n"
+        )
 
 
 class TestParentSet:
@@ -298,6 +343,39 @@ class TestParentSetCli:
         assert [edit["path"] for edit in report["edits"]] == ["s.svg"]
         if not dry_run:
             assert report["edits"][0]["after_hash"] == file_hash(slide)
+
+    def test_diff_goes_to_stdout_and_writes_nothing(self, slide: Path) -> None:
+        args = ["parent", "set", "s.svg", "builtin:base", "--no-deck", "--diff"]
+        result = CliRunner().invoke(main, args)
+        assert result.exit_code == 0, result.output
+        assert result.stdout.startswith("--- a/s.svg\n+++ b/s.svg\n@@ ")
+        assert "Would write" in result.stderr
+        assert slide.read_text(encoding="utf-8") == _SLIDE_SVG
+
+    def test_diff_covers_every_file_and_combines_with_check(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.chdir(tmp_path)
+        _parented(tmp_path / "a.svg")
+        _parented(tmp_path / "b.svg")
+        args = ["parent", "strip", "a.svg", "b.svg", "--diff", "--check"]
+        result = CliRunner().invoke(main, args)
+        assert result.exit_code == 1
+        assert "+++ b/a.svg\n" in result.stdout
+        assert "+++ b/b.svg\n" in result.stdout
+
+    def test_json_carries_the_diff_only_when_asked(self, slide: Path) -> None:
+        args = ["parent", "set", "s.svg", "builtin:base", "--no-deck", "--json"]
+        with_diff = CliRunner().invoke(main, [*args, "--diff"])
+        assert slide.read_text(encoding="utf-8") == _SLIDE_SVG
+        without = CliRunner().invoke(main, args)
+        report = cast(_ResultJson, json.loads(with_diff.stdout))
+        assert report["applied"] is False
+        diff = report["edits"][0]["diff"]
+        assert diff is not None
+        assert diff.startswith("--- a/s.svg\n")
+        plain = cast(_ResultJson, json.loads(without.stdout))
+        assert plain["edits"][0]["diff"] is None
 
     def test_error_exits_1(self, slide: Path) -> None:
         result = CliRunner().invoke(

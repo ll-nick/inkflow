@@ -3,7 +3,8 @@
 Each surface is generated from these entries, so the surfaces
 cannot drift from the implementation or from each other.
 An op registered with `ChangeSet` as its output type writes; any other op reads,
-returning an `OpOutput`, and changes nothing, so it gets no ``--dry-run``/``--check``.
+returning an `OpOutput`, and changes nothing, so it gets none of the
+preview flags (``--dry-run``, ``--diff``, ``--check``).
 """
 
 from __future__ import annotations
@@ -146,6 +147,8 @@ class EditOutline:
     before_hash: str | None
     after_hash: str
     detail: str
+    diff: str | None
+    """A unified diff, or None when it was not asked for."""
 
 
 @dataclass(frozen=True)
@@ -160,14 +163,28 @@ class OpResult:
 
     @classmethod
     def of(
-        cls, op: str, changes: ChangeSet, context: OpContext, *, applied: bool
+        cls,
+        op: str,
+        changes: ChangeSet,
+        context: OpContext,
+        *,
+        applied: bool,
+        with_diff: bool = False,
     ) -> OpResult:
-        edits = [
-            EditOutline(
-                context.label(edit.path), edit.before_hash, edit.after_hash, edit.detail
+        """The report on ``changes``. A diff compares with the disk, so ask for it
+        before applying them."""
+        edits: list[EditOutline] = []
+        for edit in changes.edits:
+            label = context.label(edit.path)
+            edits.append(
+                EditOutline(
+                    label,
+                    edit.before_hash,
+                    edit.after_hash,
+                    edit.detail,
+                    edit.diff(label) if with_diff else None,
+                )
             )
-            for edit in changes.edits
-        ]
         return cls(op, applied and changes.changed, changes.summary, edits)
 
     def to_json(self) -> dict[str, object]:
