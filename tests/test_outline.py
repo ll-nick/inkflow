@@ -7,6 +7,7 @@ from typing import cast
 
 import pytest
 
+from inkflow.deck_writer import DeckModule
 from inkflow.outline import (
     API_VERSION,
     ContentKind,
@@ -17,7 +18,6 @@ from inkflow.outline import (
     ZonesOutline,
     build_outline,
 )
-from inkflow.server import load_deck
 
 _ZONED_SVG = textwrap.dedent("""\
     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080">
@@ -78,7 +78,7 @@ def outline(tmp_path: Path) -> DeckOutline:
     )
     deck_path = tmp_path / "deck.py"
     deck_path.write_text(_DECK_PY, encoding="utf-8")
-    return build_outline(load_deck(deck_path), tmp_path, deck_path)
+    return build_outline(DeckModule.load(deck_path).deck, tmp_path, deck_path)
 
 
 def _slide(outline: DeckOutline, index: int) -> SlideOutline:
@@ -160,7 +160,7 @@ class TestHiddenAndBrokenSlides:
     ) -> None:
         deck_path = tmp_path / "deck.py"
         deck_path.write_text(_DUPLICATE_ID_DECK_PY, encoding="utf-8")
-        outline = build_outline(load_deck(deck_path), tmp_path, deck_path)
+        outline = build_outline(DeckModule.load(deck_path).deck, tmp_path, deck_path)
 
         message = "duplicate id 'same': content (deck.py:5), hidden title (deck.py:7)"
         assert [slide.id for slide in outline.slides] == ["same", "content", "same"]
@@ -171,7 +171,7 @@ class TestHiddenAndBrokenSlides:
     ) -> None:
         deck_path = tmp_path / "deck.py"
         deck_path.write_text(_HIDDEN_NAMESAKE_DECK_PY, encoding="utf-8")
-        outline = build_outline(load_deck(deck_path), tmp_path, deck_path)
+        outline = build_outline(DeckModule.load(deck_path).deck, tmp_path, deck_path)
 
         assert [(slide.number, slide.id) for slide in outline.slides] == [
             (None, "content"),

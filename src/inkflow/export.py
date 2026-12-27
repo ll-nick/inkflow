@@ -17,13 +17,14 @@ from inkflow.assets import (
     rewrite_references,
 )
 from inkflow.chromium import find_chromium, print_to_pdf, serve_directory
+from inkflow.deck_writer import DeckModule
 from inkflow.enums import ColorMode
 from inkflow.fonts import embed_fonts_css_subsetted
 from inkflow.loaders import load_deck_scripts, load_deck_styles
 from inkflow.logging import logger
 from inkflow.manifest import Deck
 from inkflow.pipeline import SlideData, process_deck, resolve_transitions
-from inkflow.server import State, build_html, load_deck
+from inkflow.server import State, build_html
 from inkflow.titles import resolve_deck_title
 
 # ── build ─────────────────────────────────────────────────────────────────────
@@ -36,7 +37,7 @@ def _asset_roots(deck: Deck, project_dir: Path) -> AssetRoots:
 def build_static_html(
     deck_path: Path, out_dir: Path, inline_assets: bool = False
 ) -> None:
-    deck = load_deck(deck_path)
+    deck = DeckModule.load(deck_path).deck
     project_dir = deck_path.parent
     slides = process_deck(deck, project_dir, deck_path)
     transitions = resolve_transitions(deck)
@@ -211,7 +212,7 @@ def build_pdf(
             + " or pass --chromium PATH."
         )
 
-    deck = load_deck(deck_path)
+    deck = DeckModule.load(deck_path).deck
     project_dir = deck_path.parent
     slides = process_deck(deck, project_dir, deck_path)
     if not slides:

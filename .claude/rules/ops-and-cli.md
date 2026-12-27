@@ -47,7 +47,9 @@ No op writes `deck.py` yet.
   The equality check cannot notice damage there, because the new `main()` calls no helpers.
 - `DeckModule.source` has `\n` line endings, the text `write` returns has those of the file.
   Hash `DeckModule.content`, never the source.
-- `deck.py` is evaluated under `DECK_MODULE`, shared with `server.load_deck`.
+- `DeckModule.load` is the only code that runs `deck.py`, for the server and every command.
+  A deck can have side effects, so run it as rarely as possible:
+  an op takes the loaded module from `OpContext.deck_module`.
 
 `outline.py` reports values as written, with `None` for inherited,
 and names layouts outside the project `builtin:x` or `theme:x`, never by install path.

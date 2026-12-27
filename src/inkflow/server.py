@@ -6,7 +6,6 @@ import contextlib
 import errno
 import functools
 import importlib.resources
-import importlib.util
 import json
 import os
 import sys
@@ -27,7 +26,7 @@ from websockets.asyncio.server import ServerConnection
 from websockets.asyncio.server import serve as ws_serve
 
 from inkflow.assets import MIME_TYPES, AssetRoots
-from inkflow.deck_writer import DECK_MODULE
+from inkflow.deck_writer import DeckModule
 from inkflow.edit import (
     NO_EDIT_COMMANDS,
     EditCommands,
@@ -39,7 +38,6 @@ from inkflow.enums import ColorMode
 from inkflow.fonts import embed_fonts_css
 from inkflow.loaders import load_deck_scripts, load_deck_styles
 from inkflow.logging import Levels, collect_logs, logger, report
-from inkflow.manifest import Deck
 from inkflow.os_compat import install_shutdown_handler, raw_keypresses
 from inkflow.pipeline import SlideData, process_deck, resolve_transitions
 from inkflow.titles import resolve_deck_title
@@ -80,27 +78,6 @@ _state: State = {
 }
 
 
-# ── Deck loader ───────────────────────────────────────────────────────────────
-
-
-def load_deck(deck_path: Path) -> Deck:
-    spec = importlib.util.spec_from_file_location(DECK_MODULE, deck_path)
-    if spec is None or spec.loader is None:
-        raise ImportError(f"Cannot load module from {deck_path}")
-    mod = importlib.util.module_from_spec(spec)
-    # Keep the module in sys.modules for the process lifetime. Besides being the
-    # recommended importlib pattern, it keeps any custom Animation/Transition
-    # subclasses the deck defines strongly referenced, so `type=<Name>` markers
-    # can still resolve them via Animation.__subclasses__() (a marker only holds
-    # the class *name*, so nothing else keeps the class from being collected).
-    # A live-reload re-load replaces this entry with the fresh module.
-    sys.modules[spec.name] = mod
-    spec.loader.exec_module(mod)
-    if not hasattr(mod, "main"):
-        raise AttributeError(f"{deck_path} must define a main() -> Deck function")
-    return cast(Callable[[], Deck], mod.main)()
-
-
 # ── Build pipeline ────────────────────────────────────────────────────────────
 
 
@@ -118,7 +95,8 @@ async def rebuild(deck_path: Path, ui: LiveUI, levels: Levels) -> None:
         # Collected, not printed, so records reach the TUI/browser without racing the
         # Live display. Floored at the lower surface level, then filtered per surface.
         with collect_logs(min(levels.console, levels.browser)) as entries:
-            deck = await asyncio.to_thread(load_deck, deck_path)
+            module = await asyncio.to_thread(DeckModule.load, deck_path)
+            deck = module.deck
             project_dir = deck_path.parent
             slides = await asyncio.to_thread(process_deck, deck, project_dir, deck_path)
             transitions = resolve_transitions(deck)

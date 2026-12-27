@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Generic, Protocol, TypeAlias, TypeVar, cast
 
 from inkflow import sync
+from inkflow.deck_writer import DeckModule
 from inkflow.enums import ColorMode
 from inkflow.manifest import Deck
 from inkflow.ops.changeset import ChangeSet, OpError
@@ -76,10 +77,12 @@ class DeckUse(Enum):
 
 @dataclass(frozen=True)
 class OpContext:
-    """The project an op runs against; both None when it runs without a deck."""
+    """The project an op runs against; all None when it runs without a deck."""
 
     deck: Deck | None
     project_dir: Path | None
+    deck_module: DeckModule | None = None
+    """``deck.py`` itself, for ops that write it."""
 
     @property
     def theme(self) -> Theme | None:

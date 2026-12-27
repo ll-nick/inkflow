@@ -7,6 +7,7 @@ import subprocess
 import sys
 import textwrap
 from pathlib import Path
+from types import ModuleType
 
 import pytest
 
@@ -368,6 +369,32 @@ class TestModule:
             _ = module.write(module.deck)
 
 
+class TestLoad:
+    def test_a_deck_in_another_encoding_loads(self, tmp_path: Path) -> None:
+        path = tmp_path / "deck.py"
+        source = '# coding: latin-1\nfrom inkflow import Deck\ndef main(): return Deck(title="é")\n'
+        path.write_bytes(source.encode("latin-1"))
+
+        assert DeckModule.load(path).deck.title == "é"
+
+    def test_the_module_stays_loaded_through_a_write(self, tmp_path: Path) -> None:
+        module = _module(tmp_path, _WRITTEN)
+
+        _ = module.write(module.deck)
+
+        assert sys.modules[DECK_MODULE] is module.module
+
+    def test_a_main_that_returns_something_else_is_refused(
+        self, tmp_path: Path
+    ) -> None:
+        with pytest.raises(TypeError, match="must return a Deck"):
+            _ = _module(tmp_path, "def main(): return 1\n")
+
+    def test_a_deck_without_main_is_refused(self, tmp_path: Path) -> None:
+        with pytest.raises(AttributeError, match="must define a main"):
+            _ = _module(tmp_path, "x = 1\n")
+
+
 class TestFileForms:
     @pytest.mark.parametrize(
         "content",
@@ -467,7 +494,9 @@ class TestFileForms:
             'from inkflow import Deck\n\n\ndef main():\n    return Deck(title="Full")\n'
             + f"\n\ndef short():\n    return Deck()\n\n\n{rebinding}\n"
         )
-        module = DeckModule(tmp_path / "deck.py", source.encode(), Deck())
+        module = DeckModule(
+            tmp_path / "deck.py", source.encode(), ModuleType("deck"), Deck()
+        )
 
         with pytest.raises(WriteError, match="main is not the function"):
             _ = module.write(Deck())
@@ -582,19 +611,25 @@ class TestFileForms:
 
     def test_a_file_that_is_not_utf_8_is_refused(self, tmp_path: Path) -> None:
         path = tmp_path / "deck.py"
-        path.write_bytes("# coding: latin-1\n# é\n".encode("latin-1"))
+        path.write_bytes(
+            "# coding: latin-1\n# é\nfrom inkflow import Deck\ndef main(): return Deck()\n".encode(
+                "latin-1"
+            )
+        )
 
         with pytest.raises(WriteError, match="UTF-8"):
-            _ = DeckModule.load(path)
+            _ = DeckModule.load(path).source
 
     def test_a_file_that_declares_another_encoding_is_refused(
         self, tmp_path: Path
     ) -> None:
         path = tmp_path / "deck.py"
-        path.write_bytes(b"# coding: cp1252\nfrom inkflow import Deck\n")
+        path.write_bytes(
+            b"# coding: cp1252\nfrom inkflow import Deck\ndef main(): return Deck()\n"
+        )
 
         with pytest.raises(WriteError, match="declares the encoding cp1252"):
-            _ = DeckModule.load(path)
+            _ = DeckModule.load(path).source
 
     def test_a_written_deck_that_does_not_run_is_refused(self, tmp_path: Path) -> None:
         module = _module(

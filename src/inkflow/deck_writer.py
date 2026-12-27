@@ -15,6 +15,7 @@ import ast
 import codecs
 import dataclasses
 import enum
+import importlib.util
 import io
 import itertools
 import math
@@ -22,7 +23,8 @@ import re
 import sys
 import tokenize
 import types
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Generator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, TypeAlias, cast
@@ -41,7 +43,6 @@ __all__ = [
     "Import",
     "RenderedDeck",
     "WriteError",
-    "evaluate",
     "render_return",
     "structure",
 ]
@@ -382,32 +383,49 @@ class _Renderer:
 # ── Module ─────────────────────────────────────────────────────────────────────
 
 
-def evaluate(source: str, path: Path, *, rewritten: bool = False) -> Deck:
-    """The deck ``source`` evaluates to, run as ``path`` under `DECK_MODULE`.
-
-    A ``rewritten`` source must also call the ``def main()`` that was rewritten.
-    """
-    module = types.ModuleType(DECK_MODULE)
-    module.__file__ = str(path)
-    previous = sys.modules.get(DECK_MODULE)
-    # dataclasses looks the defining module up in sys.modules.
+def _execute(source: str | bytes, path: Path) -> types.ModuleType:
+    """Run ``source`` as ``path``, leaving the module in ``sys.modules``."""
+    spec = importlib.util.spec_from_file_location(DECK_MODULE, path)
+    if spec is None:
+        raise ImportError(f"cannot load {path} as a Python module")
+    module = importlib.util.module_from_spec(spec)
+    # dataclasses looks the defining module up in sys.modules. It stays there because
+    # a `type=<Name>` marker in Markdown finds a class the deck defines through
+    # `__subclasses__()`, which does not keep the class alive.
     sys.modules[DECK_MODULE] = module
+    exec(compile(source, str(path), "exec", dont_inherit=True), module.__dict__)
+    return module
+
+
+def _call_main(module: types.ModuleType, path: Path) -> Deck:
+    main = cast("Callable[[], object] | None", module.__dict__.get("main"))
+    if main is None:
+        raise AttributeError(f"{path} must define a main() -> Deck function")
+    deck = main()
+    if not isinstance(deck, Deck):
+        raise TypeError(f"main() in {path} must return a Deck, not {deck!r}")
+    return deck
+
+
+@contextmanager
+def _deck_module_restored() -> Generator[None]:
+    """Put the loaded ``deck.py`` back into ``sys.modules`` after a trial run."""
+    previous = sys.modules.get(DECK_MODULE)
     try:
-        exec(compile(source, str(path), "exec"), module.__dict__)
-        main = cast("Callable[[], object] | None", module.__dict__.get("main"))
-        if main is None:
-            raise WriteError(f"{path.name} must define a main() -> Deck function")
-        if rewritten:
-            _check_main_is_called(source, main)
-        deck = main()
+        yield
     finally:
         if previous is None:
-            del sys.modules[DECK_MODULE]
+            _ = sys.modules.pop(DECK_MODULE, None)
         else:
             sys.modules[DECK_MODULE] = previous
-    if not isinstance(deck, Deck):
-        raise WriteError("main() must return a Deck")
-    return deck
+
+
+def _evaluate_rewritten(source: str, path: Path) -> Deck:
+    """The deck ``source`` evaluates to, if it calls the rewritten ``def main()``."""
+    with _deck_module_restored():
+        module = _execute(source, path)
+        _check_main_is_called(source, cast("object", module.__dict__.get("main")))
+        return _call_main(module, path)
 
 
 def _main_function(tree: ast.Module) -> ast.FunctionDef:
@@ -640,12 +658,14 @@ class DeckModule:
     path: Path
     content: bytes
     """The file as read. `write` keeps its line endings and byte order mark."""
+    module: types.ModuleType
     deck: Deck
 
     @classmethod
     def load(cls, path: Path) -> DeckModule:
         content = path.read_bytes()
-        return cls(path, content, evaluate(_decode(path, content), path))
+        module = _execute(content, path)
+        return cls(path, content, module, _call_main(module, path))
 
     @property
     def source(self) -> str:
@@ -660,7 +680,7 @@ class DeckModule:
         written = self._source_for(deck)
         _check_changes_nothing_outside(_main_function(ast.parse(self.source)))
         try:
-            evaluated = evaluate(written, self.path, rewritten=True)
+            evaluated = _evaluate_rewritten(written, self.path)
         except WriteError:
             raise
         except Exception as exc:
