@@ -1,6 +1,7 @@
 ---
 paths:
   - "src/inkflow/pipeline.py"
+  - "src/inkflow/ids.py"
   - "src/inkflow/content.py"
   - "src/inkflow/zones.py"
   - "src/inkflow/steps.py"
