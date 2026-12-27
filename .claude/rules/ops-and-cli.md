@@ -37,15 +37,16 @@ It is a public interface for editors and agents, so treat its shape as a contrac
 
 # Editing `deck.py`
 
-Deck edits change the evaluated `Deck` with `dataclasses.replace`, never the source text,
-and `DeckModule.write` regenerates the body of `main()`.
+`DeckModule.write` regenerates the body of `main()` from an evaluated `Deck`.
+No op writes `deck.py` yet.
 
 - Output is deterministic, so writing the same deck twice gives the same text.
 - A write is refused unless the new source evaluates to an equal deck.
-- An op may only write a *normalized* deck, because writing any other deck
-  would lose the comments, loops and helper calls in `main()`.
-  The op has to check `is_normalized` itself, `write` does not.
-  No op edits the deck yet.
+- Outside `main()` only imports change: missing ones are added, unused inkflow names are removed.
+  Mixed line endings become those of the first line.
+  The equality check cannot notice damage there, because the new `main()` calls no helpers.
+- `DeckModule.source` has `\n` line endings, the text `write` returns has those of the file.
+  Hash `DeckModule.content`, never the source.
 - `deck.py` is evaluated under `DECK_MODULE`, shared with `server.load_deck`.
 
 `outline.py` reports values as written, with `None` for inherited,

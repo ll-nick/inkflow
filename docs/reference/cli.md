@@ -58,6 +58,22 @@ INKFLOW_LOG_LEVEL_FILE=debug inkflow build        # same as the first, via the e
 A fatal build error is shown as a full-screen overlay (and the `serve` TUI error view),
 separate from these sinks; enabling the file sink also captures its traceback.
 
+## Previewing changes
+
+Commands that change files, such as `svg sync` or `parent set`, can show the change first.
+None of these flags write anything:
+
+- `--dry-run` lists the files that would change.
+- `--diff` also prints the change to each file as a unified diff on stdout.
+- `--check` exits with 1 if anything would change, which is useful in CI.
+
+`--json` reports the result for scripts.
+Together with `--diff`, each entry in `edits` has its diff in the `diff` field, otherwise that is `null`.
+
+```bash
+inkflow svg sync --diff
+```
+
 ## Editing from the presenter
 
 The presenter's Edit button (see [Presenter panel](../presenting/presenter-panel.md))

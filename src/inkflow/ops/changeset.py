@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import difflib
 import hashlib
+import io
 import os
 import shutil
 import uuid
@@ -24,6 +26,7 @@ __all__ = [
     "OpError",
     "file_hash",
     "read_svg",
+    "split_lines",
 ]
 
 
@@ -72,6 +75,31 @@ class FileEdit:
     @property
     def after_hash(self) -> str:
         return hashlib.sha256(self.new_content.encode()).hexdigest()
+
+    def diff(self, label: str) -> str:
+        """A unified diff from the file on disk to the new content, named ``label``."""
+        created = self.before_hash is None
+        # Lossy only for display: a file that is not UTF-8 can still be replaced.
+        old = "" if created else self.path.read_bytes().decode(errors="replace")
+        name = label.lstrip("/")
+        lines = difflib.unified_diff(
+            split_lines(old),
+            split_lines(self.new_content),
+            "/dev/null" if created else f"a/{name}",
+            f"b/{name}",
+        )
+        return "".join(
+            line if line.endswith("\n") else f"{line}\n\\ No newline at end of file\n"
+            for line in lines
+        )
+
+
+def split_lines(text: str) -> list[str]:
+    """Lines with their endings as they are, so a diff shows when only those change.
+
+    ``str.splitlines`` would also break at a form feed or U+2028.
+    """
+    return io.StringIO(text, newline="\n").readlines()
 
 
 @dataclass(frozen=True)

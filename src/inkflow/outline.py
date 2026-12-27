@@ -17,7 +17,6 @@ from lxml import etree
 
 from inkflow.animations import Cue
 from inkflow.assets import AssetRoots, AssetSource
-from inkflow.deck_writer import DeckModule
 from inkflow.enums import FrameTarget
 from inkflow.layout import (
     SLIDE_NUMBER_ZONE_IDS,
@@ -139,9 +138,6 @@ class DeckOutline:
     project_dir: str
     """Absolute; every other path is relative to it when inside it."""
     deck_file: str
-    normalized: bool
-    """Whether deck edits can write ``deck.py``: writing the deck back as ops do
-    leaves the file unchanged."""
     title: str
     theme: str
     mode: str
@@ -179,9 +175,6 @@ def build_outline(deck: Deck, project_dir: Path, deck_path: Path) -> DeckOutline
         api=API_VERSION,
         project_dir=project_dir.as_posix(),
         deck_file=_display_path(deck_path, project_dir),
-        normalized=DeckModule(
-            deck_path, deck_path.read_text("utf-8"), deck
-        ).is_normalized,
         title=resolve_deck_title(deck, project_dir),
         theme=deck.theme.name,
         mode=deck.effective_mode,

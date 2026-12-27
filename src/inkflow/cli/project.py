@@ -11,7 +11,7 @@ import click
 from inkflow import git_setup, init
 from inkflow.cli._common import Project, main
 from inkflow.logging import console, logger, report
-from inkflow.ops import OpContext, svg
+from inkflow.ops import svg
 
 
 def _sync_layout_previews(target: Path) -> None:
@@ -22,8 +22,7 @@ def _sync_layout_previews(target: Path) -> None:
     injected layers are only an editor aid, so a failure warns and moves on.
     """
     try:
-        project = Project.load(target / "deck.py")
-        context = OpContext(project.deck, project.dir)
+        context = Project.load(target / "deck.py").op_context
         # Named rather than swept: a sweep skips parentless slides, and the
         # starter title slide is one that still wants the preview colors.
         files = tuple(context.target_files(()))

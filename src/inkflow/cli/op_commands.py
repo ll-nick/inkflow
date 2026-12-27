@@ -5,9 +5,9 @@ default a ``--kebab-case`` option (a flag for ``bool``, ``--x/--no-x`` when it
 defaults to True; a choice of values for a `StrEnum`); a ``tuple[X, ...]`` field
 is a variadic argument, required unless it defaults to ``()``. Every command gets
 ``--json`` and the deck options its `DeckUse` calls for; writes also get
-``--dry-run`` and ``--check``. A read op prints its output's ``render()`` on stdout,
-a plain ``str`` verbatim (file contents such as a palette or an SVG must survive
-byte for byte, which Rich's tab expansion and wrapping would not allow).
+``--dry-run``, ``--check`` and ``--diff``. A read op prints its output's ``render()``
+on stdout, a plain ``str`` verbatim (file contents such as a palette or an SVG must
+survive byte for byte, which Rich's tab expansion and wrapping would not allow).
 """
 
 from __future__ import annotations
@@ -38,6 +38,7 @@ from inkflow.cli._common import (
 )
 from inkflow.logging import report
 from inkflow.ops import ChangeSet, DeckUse, OpContext, OpError, OpResult
+from inkflow.ops.changeset import split_lines
 from inkflow.ops.registry import (
     FIELD_HELP_KEY,
     FieldHelp,
@@ -58,7 +59,9 @@ _CLICK_TYPES: dict[type, click.ParamType[object]] = {
     Path: click.Path(path_type=Path),
 }
 
-_RESERVED = frozenset({"deck_path", "no_deck", "dry_run", "check", "as_json"})
+_RESERVED = frozenset(
+    {"deck_path", "no_deck", "dry_run", "check", "as_diff", "as_json"}
+)
 
 
 @cache
@@ -200,8 +203,7 @@ def _context(
         return OpContext(None, None)
     if op.deck is DeckUse.SWEEP_ONLY and _names_files(op, values):
         return OpContext(None, None)
-    project = Project.load(deck_path)
-    return OpContext(project.deck, project.dir)
+    return Project.load(deck_path).op_context
 
 
 def _report(changes: ChangeSet, context: OpContext, *, dry_run: bool) -> None:
@@ -214,6 +216,16 @@ def _report(changes: ChangeSet, context: OpContext, *, dry_run: bool) -> None:
         label = context.label(edit.path)
         shown = f"{label}: {edit.detail}" if edit.detail else label
         report(verb, shown, style="yellow" if dry_run else "dim")
+
+
+_DIFF_STYLES = {"+": "green", "-": "red", "@": "cyan"}
+
+
+def _print_diff(changes: ChangeSet, context: OpContext) -> None:
+    for edit in changes.edits:
+        for line in split_lines(edit.diff(context.label(edit.path))):
+            # click drops the color when stdout is not a terminal.
+            click.secho(line, fg=_DIFF_STYLES.get(line[0]), nl=False)
 
 
 def _json_option(text: str) -> Callable[[click.Command], click.Command]:
@@ -238,12 +250,13 @@ def _write_command(op: RegisteredOp) -> click.Command:
     def callback(
         dry_run: bool,
         check: bool,
+        as_diff: bool,
         as_json: bool,
         deck_path: Path | None = None,
         no_deck: bool = False,
         **values: object,
     ) -> None:
-        dry_run = dry_run or check
+        dry_run = dry_run or check or as_diff
         context = _context(op, deck_path, no_deck, values)
         try:
             changes = op.run_with(values, context)
@@ -254,10 +267,14 @@ def _write_command(op: RegisteredOp) -> click.Command:
         except OpError as exc:
             raise click.ClickException(str(exc)) from exc
         if as_json:
-            result = OpResult.of(op.name, changes, context, applied=not dry_run)
+            result = OpResult.of(
+                op.name, changes, context, applied=not dry_run, with_diff=as_diff
+            )
             click.echo(json.dumps(result.to_json(), indent=2))
         else:
             _report(changes, context, dry_run=dry_run)
+            if as_diff:
+                _print_diff(changes, context)
         if check and changes.changed:
             raise click.exceptions.Exit(1)
 
@@ -280,6 +297,13 @@ def _write_command(op: RegisteredOp) -> click.Command:
         "check",
         is_flag=True,
         help="Exit 1 if anything would change, without writing (implies --dry-run).",
+    )(command)
+    command = click.option(
+        "--diff",
+        "as_diff",
+        is_flag=True,
+        help="Print the changes as a unified diff on stdout, without writing "
+        + "(implies --dry-run). With --json, each edit carries its diff.",
     )(command)
     return _json_option("what changed")(command)
 

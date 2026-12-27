@@ -8,17 +8,16 @@ from rich import box as rich_box
 from rich.markup import escape
 from rich.table import Table
 
-from inkflow.cli._common import Project, deck_option, main, resolve_deck_path
+from inkflow.cli._common import Project, deck_option
+from inkflow.cli.op_commands import command_group
 from inkflow.logging import console
+from inkflow.ops.registry import register_group
 from inkflow.outline import API_VERSION, DeckOutline, SlideOutline, build_outline
 
-
-@main.group("deck")
-def deck_group() -> None:
-    """Inspect the deck as a whole."""
+GROUP = register_group("deck", "Inspect the deck as a whole.")
 
 
-@deck_group.command("show")
+@command_group(GROUP).command("show")
 @deck_option
 @click.option(
     "--json",
@@ -30,15 +29,13 @@ def deck_show(deck_path: Path, as_json: bool) -> None:
     """Describe every slide: id, source, zones and cues.
 
     Hidden slides are included. ZONES lists every zone the composed slide offers,
-    with the filled ones in bold and the default zone underlined. The header says
-    whether deck.py is normalized: deck edits only write a deck.py whose main() is
-    already in the form they write.
+    with the filled ones in bold and the default zone underlined.
 
     A slide that cannot be composed is reported with its error instead of failing
     the command. `--json` prints the same outline as a versioned JSON document.
     """
     project = Project.load(deck_path)
-    outline = build_outline(project.deck, project.dir, resolve_deck_path(deck_path))
+    outline = build_outline(project.deck, project.dir, project.deck_file)
     if as_json:
         click.echo(json.dumps(outline.to_json(), indent=2))
     else:
@@ -48,9 +45,7 @@ def deck_show(deck_path: Path, as_json: bool) -> None:
 def _print_outline(outline: DeckOutline) -> None:
     console.print(
         f"[bold]{escape(outline.title)}[/bold]  [dim]{escape(outline.deck_file)} · "
-        + f"theme {escape(outline.theme)} · {outline.mode} · "
-        + ("normalized" if outline.normalized else "not normalized")
-        + "[/dim]"
+        + f"theme {escape(outline.theme)} · {outline.mode}[/dim]"
     )
     table = Table(box=rich_box.ROUNDED, header_style="bold", show_header=True)
     table.add_column("#", justify="right")
