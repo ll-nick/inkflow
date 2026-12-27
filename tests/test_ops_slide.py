@@ -231,3 +231,34 @@ class TestRemove:
         assert "older edits dropped because the slide is gone: a" in output
         source = Path("deck.py").read_text(encoding="utf-8")
         assert 'EDITS = [\n    edits.Remove("b"),\n]\n' in source
+
+
+class TestVerify:
+    def test_a_skipped_edit_is_an_error(self) -> None:
+        _ = _run_ok("slide", "move", "a", "--after", "b")
+        deck = Path("deck.py").read_text(encoding="utf-8")
+        _write("deck.py", deck.replace('"abc"', '"bc"'))
+
+        result = _run("verify")
+
+        assert result.exit_code == 1
+        output = " ".join(result.output.split())
+        assert "error deck.py edits.Move of slide 'a' (deck.py:5) is skipped" in output
+
+    def test_edits_that_are_moot_are_no_error(self) -> None:
+        _ = _run_ok("slide", "remove", "a")
+        deck = Path("deck.py").read_text(encoding="utf-8")
+        _write("deck.py", deck.replace('"abc"', '"bc"'))
+
+        assert _run("verify").exit_code == 0
+
+    def test_a_name_that_became_shared_is_an_error(self) -> None:
+        _ = _run_ok("slide", "remove", "a")
+        deck = Path("deck.py").read_text(encoding="utf-8")
+        _write("deck.py", deck.replace('"abc"', '"abca"'))
+
+        result = _run("verify")
+
+        assert result.exit_code == 1
+        assert "2 slides are called 'a'" in " ".join(result.output.split())
+        assert _ids() == ["a", "b", "c", "a-2"]
