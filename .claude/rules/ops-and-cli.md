@@ -37,19 +37,27 @@ It is a public interface for editors and agents, so treat its shape as a contrac
 
 # Editing `deck.py`
 
-`DeckModule.write` regenerates the body of `main()` from an evaluated `Deck`.
-No op writes `deck.py` yet.
+An op changes the deck by adding a typed edit to the `EDITS` list in `deck.py`,
+which `@edits.apply(EDITS)` applies to whatever `main()` returns.
+That works however the slides are built, as long as `deck.py` has a top-level `def main()`.
+The body of `main()` belongs to the author and is never changed.
 
-- Output is deterministic, so writing the same deck twice gives the same text.
-- A write is refused unless the new source evaluates to an equal deck.
-- Outside `main()` only imports change: missing ones are added, unused inkflow names are removed.
-  Mixed line endings become those of the first line.
-  The equality check cannot notice damage there, because the new `main()` calls no helpers.
-- `DeckModule.source` has `\n` line endings, the text `write` returns has those of the file.
+- An op's request has an `edits()` method that returns the edits it stands for,
+  and `ops/deck_edits.py` does the rest for every op.
+  All deck logic belongs in `Edit.apply`, because it runs again on every load.
+- Inkflow owns the `EDITS` statement, the comment above it and the decorator.
+  It finds them with `ast`, but reads the list from the loaded module, never from the text.
+- An edit finds its slide by `slide_name`, which has to be unique in the deck.
+  Never store an id with a suffix such as `media-2`:
+  it depends on the other slides, so it can mean a different one on the next run.
+- The decorator records skipped edits on the deck. `edits.skipped(deck)` is how `verify` learns of them.
+  Edits of a slide that the list removes anyway are moot, and the next write drops them.
+- The written source is run to check that `main` applies exactly the new list.
+  `main()` itself is not called, because decks can have side effects or differ on every run.
+- `DeckModule.source` has `\n` line endings, the text `with_edits` returns has those of the file.
   Hash `DeckModule.content`, never the source.
 - `DeckModule.load` is the only code that runs `deck.py`, for the server and every command.
-  A deck can have side effects, so run it as rarely as possible:
-  an op takes the loaded module from `OpContext.deck_module`.
+  An op takes the loaded module from `OpContext.deck_module` instead of loading it again.
 
 `outline.py` reports values as written, with `None` for inherited,
 and names layouts outside the project `builtin:x` or `theme:x`, never by install path.
