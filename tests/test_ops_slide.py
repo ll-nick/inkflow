@@ -1,0 +1,233 @@
+from __future__ import annotations
+
+import json
+import textwrap
+from pathlib import Path
+from typing import cast
+
+import pytest
+from click.testing import CliRunner, Result
+
+from inkflow.cli import main
+from inkflow.deck_writer import DeckModule
+from inkflow.ids import slide_ids
+
+_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080"/>\n'
+_LOOP = """\
+from inkflow import Deck, Slide
+
+
+def main() -> Deck:
+    # Built in a loop.
+    return Deck(slides=[Slide(name) for name in "abc"])
+"""
+
+
+@pytest.fixture(autouse=True)
+def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    monkeypatch.chdir(tmp_path)
+    for name in "abc":
+        _write(f"slides/{name}.svg", _SVG)
+    _write("deck.py", _LOOP)
+    return tmp_path
+
+
+def _write(name: str, content: str) -> None:
+    path = Path(name)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(content, encoding="utf-8")
+
+
+def _deck_with(slides: str, prelude: str = "") -> None:
+    _write(
+        "deck.py",
+        "from inkflow import Deck, Slide\n"
+        + f"{prelude}\n\ndef main():\n    return Deck(slides=[{slides}])\n",
+    )
+
+
+def _run(*args: str) -> Result:
+    return CliRunner().invoke(main, list(args))
+
+
+def _run_ok(*args: str) -> Result:
+    result = _run(*args)
+    assert result.exit_code == 0, result.output
+    return result
+
+
+def _ids() -> list[str]:
+    return slide_ids(DeckModule.load(Path("deck.py").resolve()).deck.slides)
+
+
+class TestMove:
+    @pytest.mark.parametrize(
+        ("args", "expected"),
+        [
+            (("a", "--after", "b"), "bac"),
+            (("c", "--before", "a"), "cab"),
+        ],
+    )
+    def test_moves_a_slide_of_a_loop(
+        self, args: tuple[str, str, str], expected: str
+    ) -> None:
+        result = _run_ok("slide", "move", *args)
+
+        slide, place, other = args
+        assert f"slide {slide} moved {place[2:]} {other}" in result.output
+        assert _ids() == list(expected)
+        assert "# Built in a loop." in Path("deck.py").read_text(encoding="utf-8")
+
+    def test_edits_add_up(self) -> None:
+        _ = _run_ok("slide", "move", "a", "--after", "c")
+        _ = _run_ok("slide", "move", "b", "--after", "a")
+
+        assert _ids() == ["c", "a", "b"]
+
+    def test_a_deck_with_windows_line_endings(self) -> None:
+        path = Path("deck.py")
+        path.write_bytes(_LOOP.replace("\n", "\r\n").encode())
+
+        _ = _run_ok("slide", "move", "a", "--after", "b")
+
+        assert _ids() == ["b", "a", "c"]
+        assert b"\n" not in path.read_bytes().replace(b"\r\n", b"")
+
+    def test_an_older_edit_that_is_skipped_stays(self) -> None:
+        _ = _run_ok("slide", "move", "a", "--after", "b")
+        deck = Path("deck.py").read_text(encoding="utf-8")
+        _write("deck.py", deck.replace('"abc"', '"bc"'))
+
+        _ = _run_ok("slide", "move", "c", "--before", "b")
+
+        source = Path("deck.py").read_text(encoding="utf-8")
+        assert '    edits.Move("a", after="b"),\n    edits.Move("c"' in source
+
+    def test_a_slide_already_in_place_writes_nothing(self) -> None:
+        result = _run_ok("slide", "move", "b", "--after", "a", "--check")
+
+        assert "the deck is like that already" in result.output
+
+    @pytest.mark.parametrize(
+        ("args", "message"),
+        [
+            (("a",), "either before or after"),
+            (("a", "--before", "b", "--after", "c"), "either before or after"),
+            (("a", "--after", "a"), "next to itself"),
+            (("a", "--after", "x"), "the deck has no slide 'x'"),
+        ],
+    )
+    def test_refused_requests(self, args: tuple[str, ...], message: str) -> None:
+        result = _run("slide", "move", *args)
+
+        assert result.exit_code == 1
+        assert message in result.output
+        assert Path("deck.py").read_text(encoding="utf-8") == _LOOP
+
+    def test_a_close_id_is_suggested(self) -> None:
+        _write("slides/summary.svg", _SVG)
+        _deck_with('Slide("summary"), Slide("a"), Slide("b")')
+        _ = _run_ok("slide", "remove", "b")
+
+        assert "did you mean 'summary'?" in _run("slide", "remove", "sumary").output
+
+    def test_duplicate_ids_are_refused(self) -> None:
+        _deck_with('Slide("a", id="x"), Slide("b", id="x")')
+
+        result = _run("slide", "remove", "x")
+
+        assert result.exit_code == 1
+        assert "duplicate id 'x'" in result.output
+
+    def test_a_main_that_is_not_defined_is_refused(self) -> None:
+        _write("deck.py", _LOOP.replace("def main", "def build") + "\n\nmain = build\n")
+
+        result = _run("slide", "remove", "a")
+
+        assert result.exit_code == 1
+        assert "cannot edit deck.py: only a main()" in result.output
+
+    def test_a_file_changed_since_it_was_loaded_is_not_overwritten(self) -> None:
+        # The deck changes its own file while it loads, like an editor saving.
+        _write("deck.py", _LOOP + "\n\nopen(__file__, 'a').write('# saved\\n')\n")
+
+        result = _run("slide", "remove", "a")
+
+        assert result.exit_code == 1
+        assert "changed on disk" in result.output
+
+    def test_json_and_diff(self) -> None:
+        result = _run_ok("slide", "move", "a", "--after", "b", "--json", "--diff")
+
+        report = cast("dict[str, object]", json.loads(result.stdout))
+        assert report["op"] == "slide.move"
+        assert report["applied"] is False
+        (edit,) = cast("list[dict[str, str]]", report["edits"])
+        assert edit["path"] == "deck.py"
+        assert '+    edits.Move("a", after="b"),' in edit["diff"]
+
+
+class TestRemove:
+    def test_removes_several_slides_and_keeps_their_files(self) -> None:
+        _ = _run_ok("slide", "remove", "a", "c", "a")
+
+        assert _ids() == ["b"]
+        assert len(list(Path("slides").glob("*.svg"))) == 3
+
+    def test_one_unknown_id_removes_nothing(self) -> None:
+        assert _run("slide", "remove", "a", "x").exit_code == 1
+        assert Path("deck.py").read_text(encoding="utf-8") == _LOOP
+
+    def test_a_slide_that_edits_removes_is_explained(self) -> None:
+        _ = _run_ok("slide", "remove", "a")
+
+        output = " ".join(_run("slide", "move", "a", "--after", "b").output.split())
+
+        assert "no slide 'a', because EDITS in deck.py removes it" in output
+
+    @pytest.mark.parametrize("name", ["a", "a-2"])
+    def test_slides_that_share_a_name_need_an_id(self, name: str) -> None:
+        _deck_with('Slide("a"), Slide("a"), Slide("b")')
+        before = Path("deck.py").read_text(encoding="utf-8")
+
+        result = _run("slide", "remove", name)
+
+        assert result.exit_code == 1
+        output = " ".join(result.output.split())
+        assert "2 slides are called 'a'. Give them an id in deck.py" in output
+        assert Path("deck.py").read_text(encoding="utf-8") == before
+
+    def test_a_deck_that_differs_on_every_run_can_be_edited(self) -> None:
+        _deck_with('Slide("a", title=str(uuid.uuid4())), Slide("b")', "import uuid\n")
+
+        _ = _run_ok("slide", "remove", "b")
+
+        assert _ids() == ["a"]
+
+    def test_edits_of_a_slide_that_is_gone_are_dropped(self) -> None:
+        _write(
+            "deck.py",
+            textwrap.dedent(
+                """\
+                from pathlib import Path
+
+                from inkflow import Deck, Slide
+
+
+                def main() -> Deck:
+                    files = sorted(Path(__file__).parent.glob("slides/*.svg"))
+                    return Deck(slides=[Slide(file.stem) for file in files])
+                """
+            ),
+        )
+        _ = _run_ok("slide", "move", "a", "--after", "c")
+        _ = _run_ok("slide", "remove", "a")
+        Path("slides/a.svg").unlink()
+
+        result = _run_ok("slide", "remove", "b")
+
+        assert "skipped" not in result.output
+        output = " ".join(result.output.split())
+        assert "older edits dropped because the slide is gone: a" in output
+        source = Path("deck.py").read_text(encoding="utf-8")
+        assert 'EDITS = [\n    edits.Remove("b"),\n]\n' in source
