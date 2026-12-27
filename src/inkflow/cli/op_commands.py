@@ -203,8 +203,7 @@ def _context(
         return OpContext(None, None)
     if op.deck is DeckUse.SWEEP_ONLY and _names_files(op, values):
         return OpContext(None, None)
-    project = Project.load(deck_path)
-    return OpContext(project.deck, project.dir)
+    return Project.load(deck_path).op_context
 
 
 def _report(changes: ChangeSet, context: OpContext, *, dry_run: bool) -> None:

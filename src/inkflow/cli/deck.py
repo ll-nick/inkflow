@@ -8,17 +8,16 @@ from rich import box as rich_box
 from rich.markup import escape
 from rich.table import Table
 
-from inkflow.cli._common import Project, deck_option, main, resolve_deck_path
+from inkflow.cli._common import Project, deck_option
+from inkflow.cli.op_commands import command_group
 from inkflow.logging import console
+from inkflow.ops.registry import register_group
 from inkflow.outline import API_VERSION, DeckOutline, SlideOutline, build_outline
 
-
-@main.group("deck")
-def deck_group() -> None:
-    """Inspect the deck as a whole."""
+GROUP = register_group("deck", "Inspect the deck as a whole.")
 
 
-@deck_group.command("show")
+@command_group(GROUP).command("show")
 @deck_option
 @click.option(
     "--json",
@@ -36,7 +35,7 @@ def deck_show(deck_path: Path, as_json: bool) -> None:
     the command. `--json` prints the same outline as a versioned JSON document.
     """
     project = Project.load(deck_path)
-    outline = build_outline(project.deck, project.dir, resolve_deck_path(deck_path))
+    outline = build_outline(project.deck, project.dir, project.deck_file)
     if as_json:
         click.echo(json.dumps(outline.to_json(), indent=2))
     else:

@@ -81,13 +81,6 @@ class OpContext:
     deck: Deck | None
     project_dir: Path | None
 
-    @classmethod
-    def from_deck_file(cls, deck_path: Path) -> OpContext:
-        from inkflow.server import load_deck
-
-        resolved = deck_path.resolve()
-        return cls(load_deck(resolved), resolved.parent)
-
     @property
     def theme(self) -> Theme | None:
         return self.deck.theme if self.deck is not None else None
