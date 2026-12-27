@@ -91,6 +91,35 @@ commands:
           positionalany:
             - "$files([\".svg\"])"
 
+  - name: slide
+    description: Change the slides of the deck.
+    commands:
+      - name: remove
+        description: Remove slides from the deck, by id.
+        flags:
+          -d, --deck=: Path to deck.py
+          -n, --dry-run: Show what would change without writing
+          --check: Exit 1 if anything would change, without writing
+          --diff: Print the changes as a unified diff, without writing
+          --json: Print what changed as JSON
+        completion:
+          flag:
+            deck: ["$files([\".py\"])"]
+
+      - name: move
+        description: Move a slide in front of or behind another one, by id.
+        flags:
+          --before=: Move it in front of this slide
+          --after=: Move it behind this slide
+          -d, --deck=: Path to deck.py
+          -n, --dry-run: Show what would change without writing
+          --check: Exit 1 if anything would change, without writing
+          --diff: Print the changes as a unified diff, without writing
+          --json: Print what changed as JSON
+        completion:
+          flag:
+            deck: ["$files([\".py\"])"]
+
   - name: svg
     description: Maintain slide, layout and overlay SVG files.
     commands:

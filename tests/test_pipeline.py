@@ -23,6 +23,7 @@ from inkflow.animations import (
     SlideIn,
 )
 from inkflow.enums import Direction, Trigger
+from inkflow.ids import slide_ids, slide_name
 from inkflow.logging import collect_logs
 from inkflow.manifest import (
     Deck,
@@ -34,13 +35,11 @@ from inkflow.manifest import (
 from inkflow.overlay import Overlay
 from inkflow.pipeline import _add_layout_classes as _add_layout_classes_el
 from inkflow.pipeline import (
-    _infer_slide_id,
     _resolve_run_offsets,
     process_deck,
     resolve_slide_src,
     resolve_steps,
     resolve_transitions,
-    slide_ids,
 )
 from inkflow.pipeline import annotate_svg as _annotate_svg_el
 from inkflow.svgio import parse_svg, serialize_svg
@@ -694,29 +693,29 @@ class TestLayoutClasses:
 
 
 class TestSlideId:
-    def test_infer_slide_id_explicit(self) -> None:
+    def test_slide_name_explicit(self) -> None:
         slide = Slide("cover", id="my-cover")
-        assert _infer_slide_id(slide) == "my-cover"
+        assert slide_name(slide) == "my-cover"
 
-    def test_infer_slide_id_from_md_stem(self) -> None:
+    def test_slide_name_from_md_stem(self) -> None:
         slide = Slide("content", md="slides/08-markdown.md")
-        assert _infer_slide_id(slide) == "08-markdown"
+        assert slide_name(slide) == "08-markdown"
 
-    def test_infer_slide_id_from_md_stem_no_numeric_strip(self) -> None:
+    def test_slide_name_from_md_stem_no_numeric_strip(self) -> None:
         slide = Slide("content", md="slides/01-intro.md")
-        assert _infer_slide_id(slide) == "01-intro"
+        assert slide_name(slide) == "01-intro"
 
-    def test_infer_slide_id_inline_md_falls_back_to_src(self) -> None:
+    def test_slide_name_inline_md_falls_back_to_src(self) -> None:
         slide = Slide("cover", md=Inline("# Hello"))
-        assert _infer_slide_id(slide) == "cover"
+        assert slide_name(slide) == "cover"
 
-    def test_infer_slide_id_from_src_stem(self) -> None:
+    def test_slide_name_from_src_stem(self) -> None:
         slide = Slide("slides/01-title.svg")
-        assert _infer_slide_id(slide) == "01-title"
+        assert slide_name(slide) == "01-title"
 
-    def test_infer_slide_id_bare_name(self) -> None:
+    def test_slide_name_bare_name(self) -> None:
         slide = Slide("cover")
-        assert _infer_slide_id(slide) == "cover"
+        assert slide_name(slide) == "cover"
 
     def test_inferred_ids_are_deduplicated_in_deck_order(self) -> None:
         slides = [Slide("a"), Slide("a"), Slide("b"), Slide("a")]

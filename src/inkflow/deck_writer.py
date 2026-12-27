@@ -1,12 +1,13 @@
-"""Write an evaluated `Deck` as the Python source of ``deck.py``.
+"""Load ``deck.py``, and write the list of edits Inkflow keeps in it.
 
-The writer regenerates the body of ``main()`` from the evaluated deck. The body
-depends only on the deck: every class has one fixed spelling, and the layout is the
-one ruff's formatter produces, so writing the same deck twice gives the same text.
-Whatever ``main()`` held beyond the deck (comments, helper calls, loops) is lost.
-Everything outside ``main()`` stays as written, except for the imports: missing ones
-are added, and names the module no longer uses leave the first
-``from inkflow import ...``.
+Commands change a deck by adding to an ``EDITS`` list above ``main()``, which a
+decorator applies to the deck that ``main()`` returns (see `inkflow.edits`). Inkflow
+owns that list, its comment and the decorator: it adds them with the first edit and
+removes them with the last. Of everything else in the file only the imports change,
+and mixed line endings become those of the first line.
+
+Values have one fixed spelling per class and the layout ruff's formatter produces, so
+writing the same edits twice gives the same text.
 """
 
 from __future__ import annotations
@@ -15,6 +16,7 @@ import ast
 import codecs
 import dataclasses
 import enum
+import importlib.util
 import io
 import itertools
 import math
@@ -22,12 +24,14 @@ import re
 import sys
 import tokenize
 import types
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Generator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, TypeAlias, cast
 
 import inkflow
+from inkflow.edits import Edit, applied_by
 from inkflow.enums import Easing, Trigger
 from inkflow.manifest import Deck, Inline
 from inkflow.themes import Theme
@@ -39,10 +43,9 @@ __all__ = [
     "DECK_MODULE",
     "DeckModule",
     "Import",
-    "RenderedDeck",
+    "RenderedValue",
     "WriteError",
-    "evaluate",
-    "render_return",
+    "render_value",
     "structure",
 ]
 
@@ -53,8 +56,13 @@ LINE_WIDTH = 88
 INDENT = "    "
 
 
+EDITS_COMMENT = (
+    "# Changes made with Inkflow on top of main(). Inkflow rewrites this list."
+)
+
+
 class WriteError(Exception):
-    """The deck cannot be written as source."""
+    """``deck.py`` cannot be written as requested."""
 
 
 @dataclass(frozen=True, order=True)
@@ -66,18 +74,20 @@ class Import:
 
 
 @dataclass(frozen=True)
-class RenderedDeck:
+class RenderedValue:
     lines: list[str]
-    """The ``return Deck(...)`` statement, without line endings."""
+    """Source lines, without line endings."""
     imports: frozenset[Import]
-    """What the statement needs imported."""
+    """What the source needs imported."""
 
 
-def render_return(deck: Deck, indent: str) -> RenderedDeck:
-    """``return <deck>`` as source lines starting at ``indent``."""
+def render_value(
+    value: object, indent: str = "", head: str = "", tail: str = ""
+) -> RenderedValue:
+    """``<head><value><tail>`` as source lines starting at ``indent``."""
     renderer = _Renderer()
-    lines = _lines(renderer.node(deck), indent, "return ", "")
-    return RenderedDeck(lines, frozenset(renderer.imports))
+    lines = _lines(renderer.node(value), indent, head, tail)
+    return RenderedValue(lines, frozenset(renderer.imports))
 
 
 # ── Layout ─────────────────────────────────────────────────────────────────────
@@ -252,7 +262,7 @@ def _namespaces() -> list[types.ModuleType]:
 
 
 def _spelling(cls: type) -> tuple[str, Import | None]:
-    """How the body of ``main()`` names ``cls``, and the import that makes it valid."""
+    """How ``deck.py`` names ``cls``, and the import that makes it valid."""
     name = cls.__name__
     if cls.__module__ == DECK_MODULE:
         if cls.__qualname__ != name:
@@ -345,7 +355,6 @@ class _Renderer:
 
     def _dataclass_node(self, value: DataclassInstance) -> _Node:
         items: list[_Item] = []
-        last: list[_Item] = []
         positional = True
         for field in dataclasses.fields(value):
             if not field.init:
@@ -359,14 +368,9 @@ class _Renderer:
             positional = False
             if not required and structure(current) == structure(default):
                 continue
-            item = _Item(f"{field.name}=", self.node(current))
-            # The slide list runs for pages; the deck's settings belong above it.
-            if isinstance(value, Deck) and field.name == "slides":
-                last.append(item)
-            else:
-                items.append(item)
+            items.append(_Item(f"{field.name}=", self.node(current)))
         callee = self._spell(type(value)) + "("
-        return _Bracketed(callee, (*items, *last), ")")
+        return _Bracketed(callee, tuple(items), ")")
 
     def _stateless_node(self, value: object) -> _Node:
         """An object without fields, such as a theme, is written as a bare call."""
@@ -382,32 +386,41 @@ class _Renderer:
 # ── Module ─────────────────────────────────────────────────────────────────────
 
 
-def evaluate(source: str, path: Path, *, rewritten: bool = False) -> Deck:
-    """The deck ``source`` evaluates to, run as ``path`` under `DECK_MODULE`.
-
-    A ``rewritten`` source must also call the ``def main()`` that was rewritten.
-    """
-    module = types.ModuleType(DECK_MODULE)
-    module.__file__ = str(path)
-    previous = sys.modules.get(DECK_MODULE)
-    # dataclasses looks the defining module up in sys.modules.
+def _execute(source: str | bytes, path: Path) -> types.ModuleType:
+    """Run ``source`` as ``path``, leaving the module in ``sys.modules``."""
+    spec = importlib.util.spec_from_file_location(DECK_MODULE, path)
+    if spec is None:
+        raise ImportError(f"cannot load {path} as a Python module")
+    module = importlib.util.module_from_spec(spec)
+    # dataclasses looks the defining module up in sys.modules. It stays there because
+    # a `type=<Name>` marker in Markdown finds a class the deck defines through
+    # `__subclasses__()`, which does not keep the class alive.
     sys.modules[DECK_MODULE] = module
+    exec(compile(source, str(path), "exec", dont_inherit=True), module.__dict__)
+    return module
+
+
+def _call_main(module: types.ModuleType, path: Path) -> Deck:
+    main = cast("Callable[[], object] | None", module.__dict__.get("main"))
+    if main is None:
+        raise AttributeError(f"{path} must define a main() -> Deck function")
+    deck = main()
+    if not isinstance(deck, Deck):
+        raise TypeError(f"main() in {path} must return a Deck, not {deck!r}")
+    return deck
+
+
+@contextmanager
+def _deck_module_restored() -> Generator[None]:
+    """Put the loaded ``deck.py`` back into ``sys.modules`` after a trial run."""
+    previous = sys.modules.get(DECK_MODULE)
     try:
-        exec(compile(source, str(path), "exec"), module.__dict__)
-        main = cast("Callable[[], object] | None", module.__dict__.get("main"))
-        if main is None:
-            raise WriteError(f"{path.name} must define a main() -> Deck function")
-        if rewritten:
-            _check_main_is_called(source, main)
-        deck = main()
+        yield
     finally:
         if previous is None:
-            del sys.modules[DECK_MODULE]
+            _ = sys.modules.pop(DECK_MODULE, None)
         else:
             sys.modules[DECK_MODULE] = previous
-    if not isinstance(deck, Deck):
-        raise WriteError("main() must return a Deck")
-    return deck
 
 
 def _main_function(tree: ast.Module) -> ast.FunctionDef:
@@ -415,50 +428,7 @@ def _main_function(tree: ast.Module) -> ast.FunctionDef:
     for statement in reversed(tree.body):
         if isinstance(statement, ast.FunctionDef) and statement.name == "main":
             return statement
-    raise WriteError("deck.py must define main() at the top level")
-
-
-def _check_main_is_called(source: str, main: object) -> None:
-    """Refuse a ``main`` other than the function the writer rewrites.
-
-    Rewriting a function that is not called loses its slides and still evaluates to
-    the same deck.
-    """
-    definition = _main_function(ast.parse(source))
-    first_line = min(node.lineno for node in (definition, *definition.decorator_list))
-    if (
-        not isinstance(main, types.FunctionType)
-        or main.__module__ != DECK_MODULE
-        or main.__code__.co_firstlineno != first_line
-    ):
-        raise WriteError(
-            "main is not the function that def main() defines; "
-            + "it is set again or replaced by a decorator"
-        )
-
-
-def _check_changes_nothing_outside(main: ast.FunctionDef) -> None:
-    """Refuse a ``main()`` that sets attributes of something it did not create.
-
-    The rewritten one would not, and comparing the decks misses it when the changed
-    class is imported, because both evaluations share that class.
-    """
-    created = {
-        node.id
-        for node in ast.walk(main)
-        if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store)
-    }
-    for node in ast.walk(main):
-        if not isinstance(node, ast.Attribute) or isinstance(node.ctx, ast.Load):
-            continue
-        root = node.value
-        while isinstance(root, (ast.Attribute, ast.Subscript)):
-            root = root.value
-        if isinstance(root, ast.Name) and root.id not in created:
-            raise WriteError(
-                f"main() sets {ast.unparse(node)}, which would be lost; "
-                + "set it outside main()"
-            )
+    raise WriteError("only a main() that deck.py defines itself can be edited")
 
 
 def _is_docstring(statement: ast.stmt) -> bool:
@@ -480,34 +450,6 @@ def _split_at(line: str, column: int) -> tuple[str, str]:
     return encoded[:column].decode(), encoded[column:].decode()
 
 
-def _kept_head(source: str, main: ast.FunctionDef, indent: str) -> list[str]:
-    """The lines before the regenerated body: up to ``def main()`` and its docstring."""
-    lines = _split_lines(source)
-    first = main.body[0]
-    head = lines[: first.lineno - 1]
-    before_first, _ = _split_at(lines[first.lineno - 1], first.col_offset)
-    if before_first.strip():
-        head.append(before_first.rstrip() + "\n")
-    if not _is_docstring(first) or len(main.body) == 1:
-        return head
-    _, after = _split_at(
-        lines[cast("int", first.end_lineno) - 1], cast("int", first.end_col_offset)
-    )
-    comment = f"  {after.strip()}" if after.lstrip().startswith("#") else ""
-    docstring = cast("str", ast.get_source_segment(source, first))
-    return [*head, f"{indent}{docstring}{comment}\n"]
-
-
-def _with_body(source: str, deck: Deck) -> tuple[str, frozenset[Import]]:
-    """``source`` with ``main()`` returning ``deck``, keeping its docstring."""
-    main = _main_function(ast.parse(source))
-    indent = " " * main.col_offset + INDENT
-    rendered = render_return(deck, indent)
-    body = [line + "\n" for line in rendered.lines]
-    tail = _split_lines(source)[cast("int", main.end_lineno) :]
-    return "".join([*_kept_head(source, main, indent), *body, *tail]), rendered.imports
-
-
 def _import_order(name: str) -> tuple[int, str]:
     """Constants, then classes, then the rest, as ruff's import sorting orders them."""
     if name.isupper() and len(name) > 1:
@@ -527,13 +469,15 @@ def _import_lines(module: str, names: set[str]) -> list[str]:
     ]
 
 
-def _is_owned(statement: ast.stmt) -> bool:
-    """The ``from inkflow import ...`` the writer maintains (no aliases, no star)."""
+def _is_extendable(statement: ast.stmt, source: str) -> bool:
+    """A ``from inkflow import ...`` that can be written anew without losing an alias,
+    a star or a comment."""
     return (
         isinstance(statement, ast.ImportFrom)
         and statement.module == "inkflow"
         and statement.level == 0
         and all(alias.asname is None and alias.name != "*" for alias in statement.names)
+        and "#" not in cast("str", ast.get_source_segment(source, statement))
     )
 
 
@@ -583,19 +527,23 @@ def _replace_statement(lines: list[str], statement: ast.stmt, new: str) -> list[
     return [*lines[:start], *replaced, *lines[end:]]
 
 
-def _with_imports(source: str, needed: frozenset[Import]) -> str:
-    """``source`` importing what ``needed`` names, without inkflow names it no longer
-    uses."""
+def _with_imports(source: str, needed: frozenset[Import], unused: set[str]) -> str:
+    """``source`` importing what ``needed`` names, without the inkflow names in
+    ``unused``."""
     tree = ast.parse(source)
+    # The names are used above main(), so an import below it comes too late.
+    above_main = tree.body[: tree.body.index(_main_function(tree))]
     lines = _split_lines(source)
-    owned: ast.ImportFrom | None = None
+    extendable = [
+        cast("ast.ImportFrom", statement)
+        for statement in above_main
+        if _is_extendable(statement, source)
+    ]
     bound: set[str] = set()
     header = itertools.takewhile(lambda line: line.startswith("#"), lines)
     insert_at = sum(1 for _ in header)
-    for statement in tree.body:
-        if owned is None and _is_owned(statement):
-            owned = cast("ast.ImportFrom", statement)
-        elif isinstance(statement, (ast.Import, ast.ImportFrom)):
+    for statement in above_main:
+        if isinstance(statement, (ast.Import, ast.ImportFrom)):
             bound |= _bound_names(statement)
         if isinstance(statement, (ast.Import, ast.ImportFrom)) or (
             statement is tree.body[0] and _is_docstring(statement)
@@ -605,32 +553,137 @@ def _with_imports(source: str, needed: frozenset[Import]) -> str:
     insert_at = max(
         (
             cast("int", statement.end_lineno)
-            for statement in tree.body
+            for statement in above_main
             if statement.lineno <= insert_at
         ),
         default=insert_at,
     )
+    missing = [item for item in sorted(needed) if item.name not in bound]
+    missing_names = {item.name for item in missing if item.module == "inkflow"}
     added = [
         line
-        for item in sorted(needed)
-        if item.module != "inkflow" and item.name not in bound
+        for item in missing
+        if item.module != "inkflow"
         for line in _import_lines(item.module, {item.name})
     ]
-    names = {item.name for item in needed if item.module == "inkflow"} - bound
-    if owned is not None:
-        imported = {alias.name for alias in owned.names}
-        names |= imported & _names_in_use(tree)
+    if missing_names and not extendable:
+        added = [*_import_lines("inkflow", missing_names), *added]
+    # From the bottom up, so that line numbers above a change stay right.
+    lines[insert_at:insert_at] = added
+    for statement in reversed(extendable):
+        imported = {alias.name for alias in statement.names}
+        names = imported - unused
+        if statement is extendable[0]:
+            names |= missing_names
         if names != imported:
             new = "".join(_import_lines("inkflow", names)).rstrip("\n") if names else ""
-            line_count = len(lines)
-            lines = _replace_statement(lines, owned, new)
-            insert_at += len(lines) - line_count
-    elif names:
-        added = [*_import_lines("inkflow", names), *added]
-    if added and insert_at and not lines[insert_at - 1].endswith("\n"):
-        lines[insert_at - 1] += "\n"
-    lines[insert_at:insert_at] = added
+            lines = _replace_statement(lines, statement, new)
     return "".join(lines)
+
+
+def _render_edits(edits: Sequence[Edit]) -> RenderedValue:
+    """The ``EDITS`` statement, with one edit per line for readable diffs."""
+    rendered = [render_value(edit, INDENT, tail=",") for edit in edits]
+    return RenderedValue(
+        ["EDITS = [", *(line for edit in rendered for line in edit.lines), "]"],
+        frozenset(needed for edit in rendered for needed in edit.imports),
+    )
+
+
+def _edits_statement(tree: ast.Module) -> ast.stmt:
+    found: list[ast.stmt] = []
+    for statement in tree.body:
+        if isinstance(statement, ast.Assign):
+            targets = statement.targets
+        elif isinstance(statement, ast.AnnAssign):
+            targets = [statement.target]
+        else:
+            continue
+        names = [node.id for node in targets if isinstance(node, ast.Name)]
+        if "EDITS" in names:
+            found.append(statement)
+        if "EDITS" in names and len(targets) > 1:
+            raise WriteError("EDITS must be the only name of its list")
+    if len(found) != 1:
+        raise WriteError("EDITS must be set once, as a list at the top level")
+    return found[0]
+
+
+def _edits_decorator(main: ast.FunctionDef) -> ast.expr:
+    for decorator in main.decorator_list:
+        if isinstance(decorator, ast.Call) and any(
+            isinstance(node, ast.Name) and node.id == "EDITS" for node in decorator.args
+        ):
+            return decorator
+    raise WriteError("main() must apply the list with @edits.apply(EDITS)")
+
+
+def _first_line_of(main: ast.FunctionDef) -> int:
+    return min(node.lineno for node in (main, *main.decorator_list))
+
+
+def _blank_lines_after_import(tree: ast.Module, lines: list[str], end: int) -> int:
+    """How many blank lines end at ``end``, or 0 if no import stands above them.
+
+    ruff wants one blank line between the imports and ``EDITS``, but two between the
+    imports and a function.
+    """
+    start = end
+    while start and not lines[start - 1].strip():
+        start -= 1
+    follows_import = any(
+        isinstance(statement, (ast.Import, ast.ImportFrom))
+        and statement.end_lineno == start
+        for statement in tree.body
+    )
+    return end - start if follows_import else 0
+
+
+def _with_edits_added(source: str, statement: list[str]) -> str:
+    tree = ast.parse(source)
+    lines = _split_lines(source)
+    main = _main_function(tree)
+    first = _first_line_of(main) - 1
+    code_end = max(
+        (
+            cast("int", statement.end_lineno)
+            for statement in tree.body[: tree.body.index(main)]
+        ),
+        default=0,
+    )
+    lines.insert(first, "@edits.apply(EDITS)\n")
+    # A comment right above main() stays with it, one at the top belongs to the file.
+    above = first
+    while above > code_end and lines[above - 1].startswith("#"):
+        above -= 1
+    insert_at = above or first
+    block = [EDITS_COMMENT, *statement, "", ""]
+    kept = insert_at
+    if _blank_lines_after_import(tree, lines, insert_at) == 2:
+        kept -= 1
+    lines[kept:insert_at] = [line + "\n" for line in block]
+    return "".join(lines)
+
+
+def _with_edits_removed(source: str) -> str:
+    tree = ast.parse(source)
+    lines = _split_lines(source)
+    decorator = _edits_decorator(_main_function(tree))
+    del lines[decorator.lineno - 1 : cast("int", decorator.end_lineno)]
+    statement = _edits_statement(tree)
+    without = _replace_statement(lines, statement, "")
+    if without == lines:
+        raise WriteError("EDITS shares its line with other code")
+    start = statement.lineno - 1
+    end = start
+    while end < len(without) and not without[end].strip():
+        end += 1
+    if start and without[start - 1].rstrip() == EDITS_COMMENT:
+        start -= 1
+    without[start:end] = (
+        ["\n"] if _blank_lines_after_import(tree, without, start) == 1 else []
+    )
+    return "".join(without)
 
 
 @dataclass(frozen=True)
@@ -639,35 +692,93 @@ class DeckModule:
 
     path: Path
     content: bytes
-    """The file as read. `write` keeps its line endings and byte order mark."""
+    """The file as read. `with_edits` keeps its line endings and byte order mark."""
+    module: types.ModuleType
     deck: Deck
 
     @classmethod
     def load(cls, path: Path) -> DeckModule:
         content = path.read_bytes()
-        return cls(path, content, evaluate(_decode(path, content), path))
+        module = _execute(content, path)
+        return cls(path, content, module, _call_main(module, path))
 
     @property
     def source(self) -> str:
         """``content`` as Python sees it, with ``\\n`` line endings."""
         return _decode(self.path, self.content)
 
-    def write(self, deck: Deck) -> str:
-        """The new text of ``deck.py`` with ``main()`` returning ``deck``.
+    @property
+    def edits(self) -> tuple[Edit, ...]:
+        """The edits in ``EDITS``, none if Inkflow has not added the list yet."""
+        if not self._has_edits:
+            return ()
+        return tuple(cast("Sequence[Edit]", self.module.__dict__["EDITS"]))
 
-        Raises `WriteError` when the new source would not evaluate to ``deck``.
+    @property
+    def _has_edits(self) -> bool:
+        if "EDITS" not in self.module.__dict__:
+            return False
+        applied = applied_by(self.module.__dict__.get("main"))
+        if applied is None or applied is not self.module.__dict__["EDITS"]:
+            raise WriteError(
+                "it uses the name EDITS, but not for a list "
+                + "that @edits.apply(EDITS) applies to main()"
+            )
+        return True
+
+    def with_edits(self, edits: Sequence[Edit]) -> str:
+        """The new text of ``deck.py`` with ``edits`` as its ``EDITS``.
+
+        Raises `WriteError` when running the new source would not apply them.
         """
-        written = self._source_for(deck)
-        _check_changes_nothing_outside(_main_function(ast.parse(self.source)))
+        if self.module.__dict__.get("edits", inkflow.edits) is not inkflow.edits:
+            raise WriteError("it uses the name edits for something else")
         try:
-            evaluated = evaluate(written, self.path, rewritten=True)
-        except WriteError:
-            raise
+            written = self._source_with(edits)
+        except SyntaxError as exc:
+            raise WriteError(f"deck.py cannot be rewritten: {exc}") from exc
+        self._check(written, edits)
+        return self._file_text(written)
+
+    def _source_with(self, edits: Sequence[Edit]) -> str:
+        source = self.source
+        rendered = _render_edits(edits)
+        needed = rendered.imports | {Import("inkflow", "edits")}
+        if not self._has_edits:
+            if not edits:
+                return source
+            return _with_edits_added(
+                _with_imports(source, needed, set()), rendered.lines
+            )
+        if edits:
+            statement = _edits_statement(ast.parse(source))
+            text = "\n".join(rendered.lines)
+            written = "".join(_replace_statement(_split_lines(source), statement, text))
+        else:
+            written = _with_edits_removed(source)
+            needed = frozenset[Import]()
+        unused = _names_in_use(ast.parse(source)) - _names_in_use(ast.parse(written))
+        return _with_imports(written, needed, unused)
+
+    def _check(self, written: str, edits: Sequence[Edit]) -> None:
+        """Refuse a source whose ``main`` does not apply exactly ``edits``.
+
+        ``main()`` is not called: a deck can have side effects, and one that differs
+        on every run could not be compared anyway.
+        """
+        try:
+            with _deck_module_restored():
+                module = _execute(written, self.path)
         except Exception as exc:
             raise WriteError(f"the written deck.py does not run: {exc!r}") from exc
-        if structure(evaluated) != structure(deck):
-            raise WriteError("the written deck.py does not evaluate to the same deck")
-        return self._file_text(written)
+        listed = cast("object", module.__dict__.get("EDITS"))
+        if applied_by(module.__dict__.get("main")) is not listed:
+            raise WriteError(
+                "main is not the function that def main() defines; it is set again"
+            )
+        applied = cast("Sequence[Edit]", listed or [])
+        if structure(list(applied)) != structure(list(edits)):
+            raise WriteError("EDITS is changed after it is set")
 
     @property
     def _text(self) -> str:
@@ -678,13 +789,6 @@ class DeckModule:
         ending = re.search("\r\n|\r|\n", self._text)
         mark = "\ufeff" if self.content.startswith(codecs.BOM_UTF8) else ""
         return mark + source.replace("\n", ending[0] if ending else "\n")
-
-    def _source_for(self, deck: Deck) -> str:
-        try:
-            with_body, needed = _with_body(self.source, deck)
-            return _with_imports(with_body, needed)
-        except SyntaxError as exc:
-            raise WriteError(f"main() cannot be rewritten: {exc}") from exc
 
 
 def _decode(path: Path, content: bytes) -> str:

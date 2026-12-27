@@ -1,4 +1,4 @@
-from inkflow import animations, transitions
+from inkflow import animations, edits, transitions
 from inkflow.animations import Cue
 from inkflow.enums import (
     Align,
@@ -56,5 +56,6 @@ __all__ = [
     "Video",
     "ZoneContent",
     "animations",
+    "edits",
     "transitions",
 ]

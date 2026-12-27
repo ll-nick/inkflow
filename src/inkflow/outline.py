@@ -18,6 +18,7 @@ from lxml import etree
 from inkflow.animations import Cue
 from inkflow.assets import AssetRoots, AssetSource
 from inkflow.enums import FrameTarget
+from inkflow.ids import duplicate_id_errors, slide_ids
 from inkflow.layout import (
     SLIDE_NUMBER_ZONE_IDS,
     discover_layouts,
@@ -29,11 +30,9 @@ from inkflow.manifest import Content, Deck, Inline, Slide
 from inkflow.overlay import Overlay
 from inkflow.pipeline import (
     SlideSvg,
-    duplicate_id_errors,
     infer_slide_title,
     resolve_overlay_chains,
     resolve_slide_src,
-    slide_ids,
 )
 from inkflow.provenance import SourceLocation, source_location
 from inkflow.sync import slide_overlays

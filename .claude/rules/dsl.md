@@ -6,6 +6,7 @@ paths:
   - "src/inkflow/animations.py"
   - "src/inkflow/transitions.py"
   - "src/inkflow/overlay.py"
+  - "src/inkflow/edits.py"
   - "src/inkflow/themes.py"
   - "src/inkflow/provenance.py"
 ---
@@ -16,7 +17,7 @@ paths:
 completions, type hints and plain Python are the point of the manifest.
 
 - **Namespaces are strict.**
-  Concrete animations and transitions are reached only as `animations.X` and `transitions.X`.
+  Concrete animations, transitions and edits are reached only as `animations.X`, `transitions.X` and `edits.X`.
   The top level exports only what a deck needs directly.
   Of the bases that is `Cue` and `Transition`, while `TimedCue`, `Animation` and its subclasses stay in `animations`.
 - **Type hierarchy of the timeline:**
@@ -40,6 +41,12 @@ completions, type hints and plain Python are the point of the manifest.
   (`Easing.cubic_bezier(...)`, `Trigger.at(n)`), so magic strings never enter the API.
 - **`Media` is the `Image | Video` union**, usable in annotations but not callable.
 - **`Overlay` has its own module** because both `themes` and `manifest` reference it.
+
+## Edits
+
+`edits.X` are changes that commands write into `deck.py`, see `ops-and-cli.md`.
+An edit copies the deck and the slides it changes with `copy.copy`, never `dataclasses.replace`.
+A copy keeps where the object was constructed and does not run an author's `__post_init__` again.
 
 ## Provenance
 

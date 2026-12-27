@@ -8,9 +8,9 @@ from rich.console import Console
 
 from inkflow import logging as inkflow_logging
 from inkflow import sync
+from inkflow.deck_writer import DeckModule
 from inkflow.manifest import Deck
 from inkflow.ops import OpContext
-from inkflow.server import load_deck
 from inkflow.themes import Theme
 
 _level_choice = click.Choice(inkflow_logging.LEVEL_NAMES)
@@ -91,8 +91,15 @@ def resolve_deck_path(deck_path: Path) -> Path:
 class Project:
     """A loaded deck together with the directory paths resolve against."""
 
-    deck: Deck
-    deck_file: Path
+    module: DeckModule
+
+    @property
+    def deck(self) -> Deck:
+        return self.module.deck
+
+    @property
+    def deck_file(self) -> Path:
+        return self.module.path
 
     @property
     def dir(self) -> Path:
@@ -100,8 +107,7 @@ class Project:
 
     @classmethod
     def load(cls, deck_path: Path) -> Project:
-        resolved = resolve_deck_path(deck_path)
-        return cls(load_deck(resolved), resolved)
+        return cls(DeckModule.load(resolve_deck_path(deck_path)))
 
     @property
     def theme(self) -> Theme:
@@ -109,7 +115,7 @@ class Project:
 
     @property
     def op_context(self) -> OpContext:
-        return OpContext(self.deck, self.dir)
+        return OpContext(self.deck, self.dir, self.module)
 
     def preview_context(self, dark_mode: bool) -> sync.PreviewContext:
         """The per-run data every preview plan for this project derives from."""

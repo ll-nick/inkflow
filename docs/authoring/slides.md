@@ -220,7 +220,62 @@ Slide("backup-numbers", md="numbers", visible=False)
 
 Useful for backup slides and for cutting a section down to time.
 [`inkflow verify`](inkscape.md#checking-a-deck-verify) skips hidden slides
-unless you pass `--all`, except when it looks for duplicate ids.
+unless you pass `--all`, except when it looks for duplicate ids or checks `EDITS`.
+
+## Moving and removing slides with commands
+
+You can always edit the slide list in `deck.py` by hand.
+Two commands do it for you, which is handy in scripts and for tools built on Inkflow:
+
+```bash
+inkflow slide move summary --after intro
+inkflow slide remove backup-numbers
+```
+
+Slides are named by their id, which `inkflow deck show` lists.
+Without an `id`, that is the name of the slide's Markdown or SVG file.
+If several slides share it, such as two on the same layout, give them an `id` first:
+
+```python
+Slide("media-right", id="demo-video", zones={"media": Video("assets/demo.mp4")})
+```
+
+Add `--diff` to see the change without writing it.
+
+`slide remove` only takes a slide out of the deck.
+Its SVG, Markdown and notes files stay on disk.
+
+The commands also work when a loop or a helper builds the slides,
+because they leave the code of `main()` alone.
+Instead they keep a list of edits above it, which is applied to the deck that `main()` returns.
+The only condition is that `deck.py` defines `main()` itself, with `def main()` at the top level.
+
+```python
+# Changes made with Inkflow on top of main(). Inkflow rewrites this list.
+EDITS = [
+    edits.Move("summary", after="intro"),
+    edits.Remove("backup-numbers"),
+]
+
+
+@edits.apply(EDITS)
+def main() -> Deck:
+    return build_deck()
+```
+
+You can change or delete entries by hand.
+To make an edit permanent in your own code, change the code and delete the entry.
+Comments inside the list are lost when Inkflow writes it the next time.
+The [edits reference](../reference/edits.md) describes each edit.
+
+If you later take a slide out of the code that an entry still names,
+or give a second slide the same name,
+the entry is skipped with a warning, and `inkflow verify` reports it as an error.
+
+The exception is a slide that the list removes:
+once it is gone from the code, its entries are skipped silently,
+and the next command that writes the list drops them.
+As long as a `Remove` entry is in the list, a new slide with the same name is removed as well.
 
 ## Tips
 
