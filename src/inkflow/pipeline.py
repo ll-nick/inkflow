@@ -8,7 +8,6 @@ from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from dataclasses import fields as dataclass_fields
 from functools import cache
-from itertools import count
 from pathlib import Path
 from typing import NamedTuple, TypedDict, cast
 
@@ -22,6 +21,7 @@ from inkflow.content import (
     substitute_zone_numbers,
 )
 from inkflow.enums import AnimationKind, ColorMode, Direction, FrameTarget, Trigger
+from inkflow.ids import duplicate_id_errors, slide_ids
 from inkflow.layout import (
     AssetKind,
     resolve_chain,
@@ -32,14 +32,12 @@ from inkflow.loaders import LoadedText, load_md, load_notes, load_style
 from inkflow.logging import logger
 from inkflow.manifest import (
     Deck,
-    Inline,
     Media,
     Slide,
     TextBox,
     Video,
 )
 from inkflow.overlay import Overlay
-from inkflow.provenance import written_at
 from inkflow.steps import StepResolver
 from inkflow.svg import compose_overlays, compose_with_ancestors, duplicate_zone_ids
 from inkflow.svgio import SvgElement, serialize_svg
@@ -66,55 +64,6 @@ class SlideData(TypedDict):
 
 
 # ── Path conventions ─────────────────────────────────────────────────────────
-
-
-def _infer_slide_id(slide: Slide) -> str:
-    if slide.id:
-        return slide.id
-    if slide.md is not None and not isinstance(slide.md, Inline):
-        return Path(slide.md).stem
-    src = Path(slide.src)
-    return src.stem if src.suffix else slide.src.replace("/", "-").replace(":", "-")
-
-
-def slide_ids(slides: Sequence[Slide]) -> list[str]:
-    """The id of each slide, given every slide of the deck, hidden ones included.
-
-    An explicit ``id=`` is kept as written. An inferred id that is already in use gets
-    a suffix, which never takes a name that belongs to another slide.
-    """
-    names = [_infer_slide_id(slide) for slide in slides]
-    in_use = {slide.id for slide in slides if slide.id}
-    reserved = set(names)
-    result: list[str] = []
-    for slide, name in zip(slides, names, strict=True):
-        slide_id = name
-        if not slide.id and name in in_use:
-            candidates = (f"{name}-{suffix}" for suffix in count(2))
-            slide_id = next(c for c in candidates if c not in reserved)
-            reserved.add(slide_id)
-        in_use.add(slide_id)
-        result.append(slide_id)
-    return result
-
-
-def duplicate_id_errors(slides: Sequence[Slide], project_dir: Path) -> dict[str, str]:
-    """A message for each explicit ``id=`` that several slides set, by that id."""
-    slides_by_id: dict[str, list[Slide]] = {}
-    for slide in slides:
-        if slide.id:
-            slides_by_id.setdefault(slide.id, []).append(slide)
-    return {
-        slide_id: f"duplicate id {slide_id!r}: "
-        + ", ".join(
-            ("" if slide.visible else "hidden ")
-            + slide.src
-            + written_at(slide, project_dir)
-            for slide in sharing
-        )
-        for slide_id, sharing in slides_by_id.items()
-        if len(sharing) > 1
-    }
 
 
 def infer_slide_title(

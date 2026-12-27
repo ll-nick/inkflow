@@ -8,8 +8,9 @@ from rich.markup import escape
 
 from inkflow.cli._common import Project, deck_option, main
 from inkflow.enums import ColorMode
+from inkflow.ids import duplicate_id_errors
 from inkflow.logging import console
-from inkflow.pipeline import duplicate_id_errors, resolve_slide_src
+from inkflow.pipeline import resolve_slide_src
 from inkflow.provenance import written_at
 from inkflow.verify import verify_slide
 

@@ -31,6 +31,8 @@ so slide numbers, zone content and cues reach overlay elements without extra cod
 
 `slide_ids` takes every slide of the deck, never only the visible ones,
 so that hiding a slide cannot change the id another slide is linked by.
+Ids with a suffix are for display and links only.
+`slide_name` depends on nothing but the slide itself, which is why edits use it.
 
 ## Steps
 
