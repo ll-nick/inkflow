@@ -229,7 +229,7 @@ commands:
     description: Inspect the deck as a whole.
     commands:
       - name: show
-        description: Describe every slide, its zones, cues and how editable it is.
+        description: Describe every slide, its source, zones and cues.
         flags:
           -d, --deck=: Path to deck.py
           --json: Print the outline as JSON

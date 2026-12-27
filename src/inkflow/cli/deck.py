@@ -30,9 +30,7 @@ def deck_show(deck_path: Path, as_json: bool) -> None:
     """Describe every slide: id, source, zones and cues.
 
     Hidden slides are included. ZONES lists every zone the composed slide offers,
-    with the filled ones in bold and the default zone underlined. The header says
-    whether deck.py is normalized: deck edits only write a deck.py whose main() is
-    already in the form they write.
+    with the filled ones in bold and the default zone underlined.
 
     A slide that cannot be composed is reported with its error instead of failing
     the command. `--json` prints the same outline as a versioned JSON document.
@@ -48,9 +46,7 @@ def deck_show(deck_path: Path, as_json: bool) -> None:
 def _print_outline(outline: DeckOutline) -> None:
     console.print(
         f"[bold]{escape(outline.title)}[/bold]  [dim]{escape(outline.deck_file)} · "
-        + f"theme {escape(outline.theme)} · {outline.mode} · "
-        + ("normalized" if outline.normalized else "not normalized")
-        + "[/dim]"
+        + f"theme {escape(outline.theme)} · {outline.mode}[/dim]"
     )
     table = Table(box=rich_box.ROUNDED, header_style="bold", show_header=True)
     table.add_column("#", justify="right")

@@ -237,8 +237,8 @@ def _ruff_format(source: str) -> str:
     return result.stdout.decode("utf-8")
 
 
-_NORMALIZED = '''\
-    """A normalized deck."""
+_WRITTEN = '''\
+    """A deck in the form the writer produces."""
 
     from dataclasses import dataclass
 
@@ -265,7 +265,7 @@ _NORMALIZED = '''\
 
 class TestModule:
     @pytest.mark.parametrize("path", _DECKS, ids=[path.stem for path in _DECKS])
-    def test_every_deck_writes_as_an_equal_normalized_deck(
+    def test_every_deck_writes_as_an_equal_deck(
         self, path: Path, tmp_path: Path
     ) -> None:
         original = DeckModule.load(path)
@@ -275,18 +275,17 @@ class TestModule:
         module = DeckModule.load(tmp_path / "deck.py")
 
         assert structure(module.deck) == structure(original.deck)
-        assert module.is_normalized
+        assert module.write(module.deck) == written
         assert _ruff_format(written) == written
 
-    def test_a_normalized_deck_comes_back_byte_for_byte(self, tmp_path: Path) -> None:
-        module = _module(tmp_path, _NORMALIZED)
-
-        assert module.is_normalized
-        assert module.write(module.deck) == module.source
-
-    def test_a_computed_main_is_written_out_and_not_normalized(
+    def test_a_deck_in_written_form_comes_back_byte_for_byte(
         self, tmp_path: Path
     ) -> None:
+        module = _module(tmp_path, _WRITTEN)
+
+        assert module.write(module.deck) == module.source
+
+    def test_a_computed_main_is_written_out(self, tmp_path: Path) -> None:
         module = _module(
             tmp_path,
             """\
@@ -301,13 +300,12 @@ class TestModule:
             """,
         )
 
-        assert not module.is_normalized
         assert module.write(module.deck).endswith(
             '    """The talk."""\n    return Deck(slides=[Slide("a"), Slide("b")])\n'
         )
 
     def test_edits_rewrite_only_main(self, tmp_path: Path) -> None:
-        module = _module(tmp_path, _NORMALIZED)
+        module = _module(tmp_path, _WRITTEN)
         cover, content, end = module.deck.slides
         moved = dataclasses.replace(
             content, transition=transitions.Push(direction=Direction.UP)
@@ -317,7 +315,7 @@ class TestModule:
         written = module.write(deck)
 
         prelude, main = written.split("def main", 1)
-        assert prelude == textwrap.dedent(_NORMALIZED).split("def main", 1)[0].replace(
+        assert prelude == textwrap.dedent(_WRITTEN).split("def main", 1)[0].replace(
             "from inkflow import Deck, Slide, Transition, transitions",
             "from inkflow import Deck, Direction, Slide, Transition, transitions",
         )

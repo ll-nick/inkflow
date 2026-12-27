@@ -1,17 +1,12 @@
 """Write an evaluated `Deck` as the Python source of ``deck.py``.
 
-Ops edit the evaluated deck, not its source, and the writer regenerates the body of
-``main()`` from the result. The body depends only on the deck: every class has one
-fixed spelling, and the layout is the one ruff's formatter produces, so writing the
-same deck twice gives the same text. Everything outside ``main()`` stays as written,
-except the first ``from inkflow import ...``, which the writer keeps in step with
-the names the module uses.
-
-A deck is *normalized* when writing it back leaves ``deck.py`` unchanged: ``main()``
-is already in the one form the writer produces. Hand edits that keep that form keep
-the deck normalized. Writing a deck that is not loses whatever ``main()`` held beyond
-the deck (comments, helper calls, loops), which is why ops only write normalized
-decks.
+The writer regenerates the body of ``main()`` from the evaluated deck. The body
+depends only on the deck: every class has one fixed spelling, and the layout is the
+one ruff's formatter produces, so writing the same deck twice gives the same text.
+Whatever ``main()`` held beyond the deck (comments, helper calls, loops) is lost.
+Everything outside ``main()`` stays as written, except the first
+``from inkflow import ...``, which the writer keeps in step with the names the module
+uses.
 """
 
 from __future__ import annotations
@@ -506,14 +501,6 @@ class DeckModule:
     def load(cls, path: Path) -> DeckModule:
         source = path.read_text(encoding="utf-8")
         return cls(path, source, evaluate(source, path))
-
-    @property
-    def is_normalized(self) -> bool:
-        """Whether writing the deck back leaves ``deck.py`` unchanged."""
-        try:
-            return self._source_for(self.deck) == self.source
-        except WriteError:
-            return False
 
     def write(self, deck: Deck) -> str:
         """The source of ``deck.py`` with ``main()`` returning ``deck``.
