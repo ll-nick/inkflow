@@ -12,7 +12,7 @@ this slide
 : a built-in layout (`content`) with its zone filled from `slides/guide.md`.
 
 diagram
-: is a more advanced example using a parent layout, a `TextBox` zone and an animation.
+: your own SVG with a parent layout, a zone filled from `slides/diagram.md`, and an animation that reveals the element `box-browser`.
 
 ::step::
 
