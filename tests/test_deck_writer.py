@@ -103,6 +103,30 @@ class TestLayout:
             """
         )
 
+    def test_a_list_that_is_split_has_one_item_per_line(self) -> None:
+        cues: list[animations.Cue] = [
+            animations.FadeIn("the-first-box"),
+            animations.FadeIn("another-box"),
+        ]
+
+        assert _source(Deck(slides=[Slide("diagram", animations=cues)])) == (
+            textwrap.dedent(
+                """\
+                return Deck(
+                    slides=[
+                        Slide(
+                            "diagram",
+                            animations=[
+                                animations.FadeIn("the-first-box"),
+                                animations.FadeIn("another-box"),
+                            ],
+                        )
+                    ]
+                )
+                """
+            )
+        )
+
     def test_a_multi_line_string_stays_inside_its_call(self) -> None:
         deck = Deck(slides=[Slide("a", md="# Title\n\nBody\n")])
 

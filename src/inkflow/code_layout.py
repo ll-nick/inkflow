@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import unicodedata
 from dataclasses import dataclass
 from typing import TypeAlias
 
@@ -12,6 +13,7 @@ __all__ = [
     "Bracketed",
     "Item",
     "Node",
+    "fits",
     "lay_out",
     "on_one_line",
 ]
@@ -51,8 +53,13 @@ def on_one_line(node: Node) -> str:
     return node.opening + inner + node.closing
 
 
-def _fits(line: str) -> bool:
-    return "\n" not in line and len(line) <= LINE_WIDTH
+def fits(line: str) -> bool:
+    """Whether ruff leaves ``line`` on one line. It counts wide characters twice."""
+    width = sum(
+        2 if unicodedata.east_asian_width(character) in "WF" else 1
+        for character in line
+    )
+    return "\n" not in line and width <= LINE_WIDTH
 
 
 def _hugs(node: Bracketed) -> bool:
@@ -67,12 +74,12 @@ def lay_out(node: Node, indent: str, head: str, tail: str) -> list[str]:
     """Lay ``node`` out the way ruff's formatter does, without adding a trailing comma
     of its own.
 
-    A bracket that does not fit is split: its contents go on one indented line if they
-    fit there, a single item is split further inside it, and several items go one per
-    line with a trailing comma. A multi-line string never fits on a line.
+    A bracket that does not fit is split: the arguments of a call go on one indented
+    line if they fit there, a single item is split further inside it, and several items
+    go one per line with a trailing comma. A multi-line string never fits on a line.
     """
     flat = indent + head + on_one_line(node) + tail
-    if isinstance(node, Atom) or not node.items or _fits(flat) or _hugs(node):
+    if isinstance(node, Atom) or not node.items or fits(flat) or _hugs(node):
         return [flat]
     inner = indent + INDENT
     opening = indent + head + node.opening
@@ -81,7 +88,8 @@ def lay_out(node: Node, indent: str, head: str, tail: str) -> list[str]:
         item = node.items[0]
         return [opening, *lay_out(item.value, inner, item.prefix, ""), closing]
     body = inner + on_one_line(Bracketed("", node.items, ""))
-    if _fits(body):
+    is_call = node.opening not in ("(", "[", "{")
+    if is_call and fits(body):
         return [opening, body, closing]
     lines = [opening]
     for item in node.items:
