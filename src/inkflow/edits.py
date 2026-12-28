@@ -217,7 +217,8 @@ class SlideProblem:
         return f"{self.count} slides are called {self.name!r}"
 
 
-def _lookup_problem(name: str, deck: Deck) -> SlideProblem | None:
+def lookup_problem(name: str, deck: Deck) -> SlideProblem | None:
+    """What keeps ``name`` from meaning one slide, or None."""
     count = [slide.name for slide in deck.slides].count(name)
     return SlideProblem(name, count) if count != 1 else None
 
@@ -228,7 +229,7 @@ def slide_problem(edit: Edit, deck: Deck) -> SlideProblem | None:
         names = [slide.name for slide in deck.slides]
         if count := names.count(edit.changed_slide):
             return SlideProblem(edit.changed_slide, count, is_new=True)
-    problems = (_lookup_problem(name, deck) for name in edit.slides_needed)
+    problems = (lookup_problem(name, deck) for name in edit.slides_needed)
     return next((problem for problem in problems if problem is not None), None)
 
 
@@ -274,7 +275,7 @@ def edited(deck: Deck, edits: Sequence[Edit]) -> Deck:
         if problem is None:
             result = edit.apply(result)
             continue
-        own_problem = _lookup_problem(edit.changed_slide, result)
+        own_problem = lookup_problem(edit.changed_slide, result)
         moot = (own_problem is None or own_problem.count == 0) and any(
             isinstance(later, Remove) and later.slide == edit.changed_slide
             for later in edits[index:]

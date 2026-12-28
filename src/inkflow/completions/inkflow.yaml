@@ -120,6 +120,27 @@ commands:
           flag:
             deck: ["$files([\".py\"])"]
 
+      - name: add
+        description: Add a slide to the deck.
+        flags:
+          --svg=: Layout or path of an SVG
+          --md=: Markdown file
+          --notes=: File with speaker notes
+          --title=: Title of the slide
+          --before=: Add it in front of this slide
+          --after=: Add it behind this slide
+          -d, --deck=: Path to deck.py
+          -n, --dry-run: Show what would change without writing
+          --check: Exit 1 if anything would change, without writing
+          --diff: Print the changes as a unified diff, without writing
+          --json: Print what changed as JSON
+        completion:
+          flag:
+            deck: ["$files([\".py\"])"]
+            svg: ["$files([\".svg\"])"]
+            md: ["$files([\".md\"])"]
+            notes: ["$files([\".md\"])"]
+
   - name: svg
     description: Maintain slide, layout and overlay SVG files.
     commands:

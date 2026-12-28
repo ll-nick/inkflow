@@ -1,6 +1,6 @@
 """What every op that changes the deck has in common.
 
-An op's request stands for one or more typed edits. `plan_edits` applies them to the
+An op turns its request into one or more typed edits. `plan_edits` applies them to the
 loaded deck and plans the new text of ``deck.py``: in the code where that is safe, in
 ``EDITS`` otherwise.
 """
@@ -10,14 +10,19 @@ from __future__ import annotations
 import dataclasses
 import difflib
 import hashlib
-from typing import Protocol
+import re
+from collections.abc import Generator, Sequence
+from contextlib import contextmanager
 
 from inkflow.deck_merging import DeckDraft, MergeError
 from inkflow.deck_writer import DeckModule, WriteError
 from inkflow.edits import (
+    Add,
     Edit,
     Remove,
+    SlideProblem,
     applied_by,
+    lookup_problem,
     skipped,
     slide_problem,
 )
@@ -27,66 +32,83 @@ from inkflow.ops.registry import OpContext
 from inkflow.slides import name_errors
 
 __all__ = [
-    "DeckEditRequest",
+    "check_slide_is_found",
     "draft_of",
     "loaded_module",
     "plan_edits",
     "plan_write",
+    "refusing_invalid_edits",
     "without_moot_edits",
 ]
 
 
-class DeckEditRequest(Protocol):
-    """A request that changes the deck."""
-
-    def edits(self) -> tuple[Edit, ...]:
-        """The edits the request stands for. A `ValueError` is shown to the user."""
-        ...
-
-
-def plan_edits(request: DeckEditRequest, context: OpContext, summary: str) -> ChangeSet:
-    """Make the request's edits in ``deck.py``, or nothing if the deck stays the same.
-
-    ``summary`` says what the edits do.
-    """
-    module = loaded_module(context)
-    errors = name_errors(module.deck, module.path.parent)
-    if errors:
-        raise OpError("; ".join(errors.values()))
+@contextmanager
+def refusing_invalid_edits() -> Generator[None]:
+    """Show the `ValueError` of an edit that makes no sense to the user."""
     try:
-        new_edits = request.edits()
+        yield
     except ValueError as exc:
         raise OpError(str(exc)) from exc
 
+
+def plan_edits(
+    new_edits: Sequence[Edit],
+    context: OpContext,
+    summary: str,
+    *,
+    copy_of: str | None = None,
+    new_files: Sequence[FileEdit] = (),
+) -> ChangeSet:
+    """Make ``new_edits`` in ``deck.py``, or nothing if the deck stays the same.
+
+    ``summary`` says what the edits do. ``copy_of`` names the slide that an added one
+    was copied from, and ``new_files`` are the files it brings along.
+    """
+    module = loaded_module(context)
     deck = module.deck
     for edit in new_edits:
-        _check_slides_are_found(edit, deck, module)
+        problem = slide_problem(edit, deck)
+        if problem is not None:
+            raise _not_found(problem, deck, module)
         deck = edit.apply(deck)
     if _same_slides(module.deck, deck):
         return ChangeSet(f"{summary}: the deck is like that already")
     draft = draft_of(module)
-    reasons: list[str] = []
+    reasons: dict[int, str] = {}
     for edit in new_edits:
         try:
-            draft = draft.merged(edit)
+            draft = draft.merged(edit, copy_of)
         except MergeError as exc:
             draft = draft.recorded(edit)
-            reasons.append(str(exc))
-    if not reasons:
-        detail = "changed in the code"
-    elif len(reasons) < len(new_edits):
-        detail = "changed in the code and in EDITS"
-    else:
-        detail = "added to EDITS"
-    if reasons:
-        detail += f" ({'; '.join(dict.fromkeys(reasons))})"
-    return plan_write(draft, module, summary, detail)
+            reasons[id(edit)] = str(exc)
+    is_in_code = len(reasons) < len(new_edits)
+    draft = draft.without_undone_additions()
+    remaining = {id(edit) for edit in draft.pending}
+    staying = dict.fromkeys(r for key, r in reasons.items() if key in remaining)
+    details: list[str] = []
+    if staying:
+        place = "changed in the code and in EDITS" if is_in_code else "added to EDITS"
+        details.append(f"{place} ({'; '.join(staying)})")
+    elif is_in_code:
+        details.append("changed in the code")
+    if not reasons.keys() <= remaining:
+        details.append("taken out of EDITS")
+    if draft.copy_problem is not None:
+        details.append(f"with its values written out, because {draft.copy_problem}")
+    changes = plan_write(draft, module, summary, "; ".join(details))
+    # A running server reloads on deck.py, and should find the files then.
+    return ChangeSet(changes.summary, (*new_files, *changes.edits))
 
 
 def loaded_module(context: OpContext) -> DeckModule:
-    if context.deck_module is None:
+    """The deck to edit. One whose slides cannot be told apart is refused."""
+    module = context.deck_module
+    if module is None:
         raise OpError("there is no deck to edit")
-    return context.deck_module
+    errors = name_errors(module.deck, module.path.parent)
+    if errors:
+        raise OpError("; ".join(errors.values()))
+    return module
 
 
 def draft_of(module: DeckModule) -> DeckDraft:
@@ -116,9 +138,19 @@ def plan_write(
     if dropped:
         listed = ", ".join(dict.fromkeys(dropped))
         summary += f", older edits dropped because the slide is gone: {listed}"
+    kept = {id(edit) for edit in draft.pending} | moot
+    for edit in (entry.edit for entry in skipped(module.deck)):
+        if isinstance(edit, Add) and id(edit) not in kept:
+            name = edit.changed_slide
+            summary += f", and with it the skipped edits.Add of slide {name!r}"
+    details = [detail]
+    project_dir = re.escape(module.path.parent.as_posix())
+    absolute_path = re.compile(rf'Path\("(?:/|[A-Za-z]:/)|{project_dir}')
+    if len(absolute_path.findall(content)) > len(absolute_path.findall(module.source)):
+        details.append("it now has an absolute path, which is wrong on other computers")
     if draft.removed_comments:
-        removed = f"removed with their slide: {' '.join(draft.removed_comments)}"
-        detail = "; ".join(filter(None, (detail, removed)))
+        details.append(f"removed with their slide: {' '.join(draft.removed_comments)}")
+    detail = "; ".join(filter(None, details))
     before_hash = hashlib.sha256(module.content).hexdigest()
     return ChangeSet(summary, (FileEdit(module.path, before_hash, content, detail),))
 
@@ -131,10 +163,16 @@ def _cannot_edit(module: DeckModule, reason: WriteError) -> OpError:
     return OpError(f"cannot edit {module.path.name}: {reason}")
 
 
-def _check_slides_are_found(edit: Edit, deck: Deck, module: DeckModule) -> None:
-    problem = slide_problem(edit, deck)
-    if problem is None:
-        return
+def check_slide_is_found(name: str, module: DeckModule) -> None:
+    """Refuse a name that does not mean exactly one slide."""
+    problem = lookup_problem(name, module.deck)
+    if problem is not None:
+        raise _not_found(problem, module.deck, module)
+
+
+def _not_found(problem: SlideProblem, deck: Deck, module: DeckModule) -> OpError:
+    if problem.count:
+        return OpError(problem.message)
     pending = applied_by(module.module.__dict__.get("main")) or ()
     if any(isinstance(e, Remove) and e.slide == problem.name for e in pending):
         reason = f", because EDITS in {module.path.name} removes it"
@@ -142,7 +180,7 @@ def _check_slides_are_found(edit: Edit, deck: Deck, module: DeckModule) -> None:
         names = [slide.name for slide in deck.slides]
         close = difflib.get_close_matches(problem.name, names, n=1)
         reason = f", did you mean {close[0]!r}?" if close else ""
-    raise OpError(problem.message + reason)
+    return OpError(problem.message + reason)
 
 
 def _same_slides(before: Deck, after: Deck) -> bool:

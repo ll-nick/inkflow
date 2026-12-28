@@ -6,7 +6,7 @@ from dataclasses import dataclass
 
 from inkflow.deck_merging import MergeError
 from inkflow.deck_writer import WriteError, render_value
-from inkflow.edits import Edit
+from inkflow.edits import Add, Edit
 from inkflow.ops.changeset import ChangeSet
 from inkflow.ops.deck_edits import (
     draft_of,
@@ -34,9 +34,10 @@ def merge_edits(_request: MergeEditsRequest, context: OpContext) -> ChangeSet:
     express it, for example because a loop builds the slides. After you or an agent
     changed the code, more of them may fit.
 
-    An edit merges when its slides are entries of the list in `Deck(slides=[...])`,
-    one per line or all on one line. The others stay, and the command says why. The
-    deck itself never changes, but another deck that uses the same code can.
+    An edit merges when the slides it names are entries of the list in
+    `Deck(slides=[...])`, one per line or all on one line. The others stay, and the
+    command says why. The deck itself never changes, but another deck that uses the
+    same code can.
     """
     module = loaded_module(context)
     draft = draft_of(module)
@@ -69,6 +70,8 @@ def merge_edits(_request: MergeEditsRequest, context: OpContext) -> ChangeSet:
 
 
 def _shown(edit: Edit) -> str:
+    if isinstance(edit, Add):
+        return f"edits.Add of slide {edit.changed_slide!r}"
     try:
         return " ".join(line.strip() for line in render_value(edit).lines)
     except WriteError:

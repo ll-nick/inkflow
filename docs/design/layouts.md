@@ -200,11 +200,14 @@ It creates the file with `inkflow:parent="content"` and the layout's canvas size
 with the preview layers `inkflow svg sync` would write, so they are there when you open it.
 Omit `--parent` for a blank slide with no parent.
 
-Then add it to `deck.py`:
+Then add it to the deck:
 
-```python
-Slide("new")
+```bash
+inkflow slide add new
 ```
+
+This writes `Slide("new")` into `deck.py`,
+see [Changing the slide list with commands](../authoring/slides.md#changing-the-slide-list-with-commands).
 
 To rewire or detach an existing slide:
 

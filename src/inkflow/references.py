@@ -27,6 +27,7 @@ __all__ = [
     "as_overlays",
     "from_attribute",
     "media_source",
+    "name_fault",
     "name_problem",
     "overlays_problem",
     "reference_problem",
@@ -293,18 +294,29 @@ def media_source(src: Path | str) -> Path | Url:
 # ── Slide names ───────────────────────────────────────────────────────────────
 
 
-def name_problem(name: str) -> str | None:
+def name_fault(name: str) -> str | None:
     """Why a slide cannot have this name, or None if it can."""
     if not name.strip():
         return "a slide needs a name"
     if ":" in name:
+        return f"slide name {name!r} cannot contain ':'"
+    if "/" in name or "\\" in name:
+        return f"slide name {name!r} cannot be a path"
+    if name.lower().endswith((".svg", ".md")):
+        return f"slide name {name!r} cannot have a file extension"
+    return None
+
+
+def name_problem(name: str) -> str | None:
+    """`name_fault` with what to write in ``deck.py`` instead."""
+    problem = name_fault(name)
+    if problem is None or not name.strip():
+        return problem
+    if ":" in name:
         layout = name if name.partition(":")[0] in list(Namespace) else None
-        return f"slide name {name!r} cannot contain ':'" + slide_advice(
-            "<name>", layout
-        )
+        return problem + slide_advice("<name>", layout)
     if "/" in name or "\\" in name:
         path = PurePosixPath(name.replace("\\", "/"))
-        problem = f"slide name {name!r} cannot be a path"
         extension = path.suffix.lower()
         if extension not in (".svg", ".md"):
             path = PurePosixPath(f"{path}.svg")
@@ -315,11 +327,7 @@ def name_problem(name: str) -> str | None:
         if extension == ".md":
             return f'{problem}. Write Slide("{path.stem}", md=Path("{path}"))'
         return problem + slide_advice(path.stem, path)
-    if name.lower().endswith((".svg", ".md")):
-        return f"slide name {name!r} cannot have a file extension" + slide_advice(
-            PurePosixPath(name).stem
-        )
-    return None
+    return problem + slide_advice(PurePosixPath(name).stem)
 
 
 def slide_advice(name: str, svg: PurePosixPath | str | None = None) -> str:

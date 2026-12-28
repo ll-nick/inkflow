@@ -46,14 +46,16 @@ Any other edit goes into the `EDITS` list,
 which `@edits.apply(EDITS)` applies to whatever `main()` returns.
 That works however the slides are built, as long as `deck.py` has a top-level `def main()`.
 
-- An op's request has an `edits()` method that returns the edits it stands for,
-  and `ops/deck_edits.py` does the rest for every op.
+- An op turns its request into edits,
+  and `plan_edits` in `ops/deck_edits.py` does the rest for every op.
   All deck logic belongs in `Edit.apply`, because it runs again on every load.
 - Inkflow owns the `EDITS` statement, the comment above it and the decorator.
   It finds them with `ast`, but reads the list from the loaded module, never from the text.
 - An edit finds its slide by its name.
   One that several slides have is skipped, never applied to the first of them:
   removing that one would hide the duplicate from the check of the names.
+- A new slide needs a name of its own.
+  If the code gets a slide with the same name later, the `Add` is skipped, never shown twice.
 - The decorator records skipped edits on the deck. `edits.skipped(deck)` is how `verify` learns of them.
   Edits of a slide that the list removes anyway are moot, and the next write drops them.
 - The written source is run to check that `main` applies exactly the new list.
