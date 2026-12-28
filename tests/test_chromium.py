@@ -21,6 +21,7 @@ from inkflow.chromium import (
     DevToolsConnection,
     JsonObject,
     _forward_stderr,
+    _LoopbackServer,
     find_chromium,
     print_page,
     print_to_pdf,
@@ -97,8 +98,12 @@ def test_serve_directory_serves_files(tmp_path: Path) -> None:
 
 
 def test_serve_directory_logs_a_client_hang_up_at_debug(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    # Closing the server only waits for request threads that are not daemons.
+    monkeypatch.setattr(_LoopbackServer, "daemon_threads", False)
     # Large enough that the response cannot sit whole in the socket buffers when
     # the client resets, so the server is still writing.
     (tmp_path / "clip.mp4").write_bytes(bytes(32 * 1024 * 1024))
