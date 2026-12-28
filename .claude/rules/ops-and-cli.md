@@ -3,6 +3,7 @@ paths:
   - "src/inkflow/ops/**"
   - "src/inkflow/cli/**"
   - "src/inkflow/completions/**"
+  - "src/inkflow/code_layout.py"
   - "src/inkflow/deck_writer.py"
   - "src/inkflow/deck_merging.py"
   - "src/inkflow/outline.py"

@@ -29,9 +29,19 @@ from collections.abc import Callable, Generator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, TypeAlias, cast
+from typing import TYPE_CHECKING, cast
 
 import inkflow
+from inkflow.code_layout import (
+    INDENT,
+    LINE_WIDTH,
+    Atom,
+    Bracketed,
+    Item,
+    Node,
+    lay_out,
+    on_one_line,
+)
 from inkflow.edits import Edit, applied_by, unedited
 from inkflow.enums import Easing, Trigger
 from inkflow.logging import logger
@@ -55,10 +65,6 @@ __all__ = [
 
 DECK_MODULE = "_inkflow_deck"
 """The module name ``deck.py`` is evaluated under; its own classes carry it."""
-
-LINE_WIDTH = 88
-INDENT = "    "
-
 
 EDITS_COMMENT = (
     "# Changes made with Inkflow on top of main(). Inkflow rewrites this list."
@@ -90,80 +96,8 @@ def render_value(
 ) -> RenderedValue:
     """``<head><value><tail>`` as source lines starting at ``indent``."""
     renderer = _Renderer()
-    lines = _lines(renderer.node(value), indent, head, tail)
+    lines = lay_out(renderer.node(value), indent, head, tail)
     return RenderedValue(lines, frozenset(renderer.imports))
-
-
-# ── Layout ─────────────────────────────────────────────────────────────────────
-
-
-@dataclass(frozen=True)
-class _Atom:
-    text: str
-
-
-@dataclass(frozen=True)
-class _Item:
-    prefix: str
-    """``name=`` for a keyword argument, ``"key": `` for a dict entry."""
-    value: _Node
-
-
-@dataclass(frozen=True)
-class _Bracketed:
-    opening: str
-    """``Slide(``, ``[`` or ``{``."""
-    items: tuple[_Item, ...]
-    closing: str
-
-
-_Node: TypeAlias = "_Atom | _Bracketed"
-
-
-def _flat(node: _Node) -> str:
-    if isinstance(node, _Atom):
-        return node.text
-    inner = ", ".join(item.prefix + _flat(item.value) for item in node.items)
-    return node.opening + inner + node.closing
-
-
-def _fits(line: str) -> bool:
-    return "\n" not in line and len(line) <= LINE_WIDTH
-
-
-def _hugs(node: _Bracketed) -> bool:
-    """A call whose only argument is a multi-line string keeps it inside its parens."""
-    if len(node.items) != 1:
-        return False
-    item = node.items[0]
-    return not item.prefix and isinstance(item.value, _Atom) and "\n" in item.value.text
-
-
-def _lines(node: _Node, indent: str, head: str, tail: str) -> list[str]:
-    """Lay ``node`` out the way ruff's formatter does, without adding a trailing comma
-    of its own.
-
-    A bracket that does not fit is split: its contents go on one indented line if they
-    fit there, a single item is split further inside it, and several items go one per
-    line with a trailing comma. A multi-line string never fits on a line.
-    """
-    flat = indent + head + _flat(node) + tail
-    if isinstance(node, _Atom) or not node.items or _fits(flat) or _hugs(node):
-        return [flat]
-    inner = indent + INDENT
-    opening = indent + head + node.opening
-    closing = indent + node.closing + tail
-    if len(node.items) == 1:
-        item = node.items[0]
-        return [opening, *_lines(item.value, inner, item.prefix, ""), closing]
-    body = inner + ", ".join(item.prefix + _flat(item.value) for item in node.items)
-    if _fits(body):
-        return [opening, body, closing]
-    lines = [opening]
-    for item in node.items:
-        lines.extend(_lines(item.value, inner, item.prefix, ","))
-    lines.append(closing)
-    return lines
 
 
 # ── Values ─────────────────────────────────────────────────────────────────────
@@ -300,35 +234,35 @@ class _Renderer:
             self.imports.add(needed)
         return spelling
 
-    def node(self, value: object) -> _Node:
+    def node(self, value: object) -> Node:
         if value is None or isinstance(value, bool):
-            return _Atom(repr(value))
+            return Atom(repr(value))
         if isinstance(value, enum.Enum):
-            return _Atom(f"{self._spell(type(value))}.{value.name}")
+            return Atom(f"{self._spell(type(value))}.{value.name}")
         if isinstance(value, int):
-            return _Atom(repr(value))
+            return Atom(repr(value))
         if isinstance(value, float):
             if not math.isfinite(value):
                 raise WriteError(f"cannot write the number {value}")
-            return _Atom(repr(value))
+            return Atom(repr(value))
         if isinstance(value, str):
             return self._string_node(value)
         if isinstance(value, Path):
-            return _Atom(f"{self._spell(Path)}({_string(value.as_posix())})")
+            return Atom(f"{self._spell(Path)}({_string(value.as_posix())})")
         if isinstance(value, list):
             items = cast("list[object]", value)
-            return _Bracketed("[", tuple(_Item("", self.node(i)) for i in items), "]")
+            return Bracketed("[", tuple(Item("", self.node(i)) for i in items), "]")
         if isinstance(value, tuple):
             items = cast("tuple[object, ...]", value)
             if len(items) == 1:
-                return _Atom("(" + _flat(self.node(items[0])) + ",)")
-            return _Bracketed("(", tuple(_Item("", self.node(i)) for i in items), ")")
+                return Atom("(" + on_one_line(self.node(items[0])) + ",)")
+            return Bracketed("(", tuple(Item("", self.node(i)) for i in items), ")")
         if isinstance(value, dict):
             entries = cast("dict[object, object]", value)
-            return _Bracketed(
+            return Bracketed(
                 "{",
                 tuple(
-                    _Item(_flat(self.node(key)) + ": ", self.node(item))
+                    Item(on_one_line(self.node(key)) + ": ", self.node(item))
                     for key, item in entries.items()
                 ),
                 "}",
@@ -337,29 +271,29 @@ class _Renderer:
             return self._dataclass_node(value)
         return self._stateless_node(value)
 
-    def _string_node(self, value: str) -> _Node:
+    def _string_node(self, value: str) -> Node:
         cls = type(value)
         if cls is str:
-            return _Atom(_string(value))
+            return Atom(_string(value))
         spelling = self._spell(cls)
         if isinstance(value, Easing):
             preset = _preset_name(value, Easing)
             if preset is not None:
-                return _Atom(f"{spelling}.{preset}")
+                return Atom(f"{spelling}.{preset}")
             prefix = "cubic-bezier("
             if value.startswith(prefix) and value.endswith(")"):
-                return _Atom(f"{spelling}.cubic_bezier({value[len(prefix) :]}")
-            return _Atom(f"{spelling}.raw({_string(value)})")
+                return Atom(f"{spelling}.cubic_bezier({value[len(prefix) :]}")
+            return Atom(f"{spelling}.raw({_string(value)})")
         if isinstance(value, Trigger):
             preset = _preset_name(value, Trigger)
             if preset is not None:
-                return _Atom(f"{spelling}.{preset}")
+                return Atom(f"{spelling}.{preset}")
             if value.explicit_step is not None:
-                return _Atom(f"{spelling}.at({value.explicit_step})")
+                return Atom(f"{spelling}.at({value.explicit_step})")
         raise WriteError(f"cannot write the {cls.__qualname__} value {value!r}")
 
-    def _dataclass_node(self, value: DataclassInstance) -> _Node:
-        items: list[_Item] = []
+    def _dataclass_node(self, value: DataclassInstance) -> Node:
+        items: list[Item] = []
         positional = True
         for field in dataclasses.fields(value):
             if not field.init:
@@ -368,16 +302,16 @@ class _Renderer:
             default = _default_of(cast("dataclasses.Field[object]", field))
             required = default is dataclasses.MISSING
             if required and positional and not field.kw_only:
-                items.append(_Item("", self.node(current)))
+                items.append(Item("", self.node(current)))
                 continue
             positional = False
             if not required and structure(current) == structure(default):
                 continue
-            items.append(_Item(f"{field.name}=", self.node(current)))
+            items.append(Item(f"{field.name}=", self.node(current)))
         callee = self._spell(type(value)) + "("
-        return _Bracketed(callee, tuple(items), ")")
+        return Bracketed(callee, tuple(items), ")")
 
-    def _stateless_node(self, value: object) -> _Node:
+    def _stateless_node(self, value: object) -> Node:
         """An object without fields, such as a theme, is written as a bare call."""
         if cast("dict[str, object]", getattr(value, "__dict__", {})):
             raise WriteError(
@@ -385,7 +319,7 @@ class _Renderer:
                 + "without attributes of their own can be written; set the values in "
                 + "the class body instead"
             )
-        return _Atom(self._spell(type(value)) + "()")
+        return Atom(self._spell(type(value)) + "()")
 
 
 # ── Module ─────────────────────────────────────────────────────────────────────
