@@ -6,10 +6,12 @@ loaded deck and plans the new text of ``deck.py``.
 
 from __future__ import annotations
 
+import dataclasses
 import difflib
 import hashlib
 from typing import Protocol
 
+from inkflow.deck_merging import DeckDraft
 from inkflow.deck_writer import DeckModule, WriteError
 from inkflow.edits import (
     Edit,
@@ -23,7 +25,14 @@ from inkflow.manifest import Deck
 from inkflow.ops.changeset import ChangeSet, FileEdit, OpError
 from inkflow.ops.registry import OpContext
 
-__all__ = ["DeckEditRequest", "plan_edits"]
+__all__ = [
+    "DeckEditRequest",
+    "draft_of",
+    "loaded_module",
+    "plan_edits",
+    "plan_write",
+    "without_moot_edits",
+]
 
 
 class DeckEditRequest(Protocol):
@@ -39,9 +48,7 @@ def plan_edits(request: DeckEditRequest, context: OpContext, summary: str) -> Ch
 
     ``summary`` says what the edits do.
     """
-    module = context.deck_module
-    if module is None:
-        raise OpError("there is no deck to edit")
+    module = loaded_module(context)
     duplicates = duplicate_id_errors(module.deck.slides, module.path.parent)
     if duplicates:
         raise OpError("; ".join(duplicates.values()))
@@ -56,18 +63,58 @@ def plan_edits(request: DeckEditRequest, context: OpContext, summary: str) -> Ch
         deck = edit.apply(deck)
     if _same_slides(module.deck, deck):
         return ChangeSet(f"{summary}: the deck is like that already")
-    moot = {id(entry.edit) for entry in skipped(module.deck) if entry.moot}
+    draft = draft_of(module)
+    for edit in new_edits:
+        draft = draft.recorded(edit)
+    return plan_write(draft, module, summary)
+
+
+def loaded_module(context: OpContext) -> DeckModule:
+    if context.deck_module is None:
+        raise OpError("there is no deck to edit")
+    return context.deck_module
+
+
+def draft_of(module: DeckModule) -> DeckDraft:
+    """A draft of ``deck.py`` without the edits whose slide is gone anyway."""
     try:
-        kept = [edit for edit in module.edits if id(edit) not in moot]
-        dropped = [edit.slide for edit in module.edits if id(edit) in moot]
-        content = module.with_edits([*kept, *new_edits])
+        return without_moot_edits(DeckDraft(module, module.edits))
     except WriteError as exc:
-        raise OpError(f"cannot edit {module.path.name}: {exc}") from exc
+        raise _cannot_edit(module, exc) from exc
+
+
+def without_moot_edits(draft: DeckDraft) -> DeckDraft:
+    moot = _moot_edits(draft.deck)
+    kept = tuple(edit for edit in draft.pending if id(edit) not in moot)
+    return dataclasses.replace(draft, pending=kept)
+
+
+def plan_write(
+    draft: DeckDraft, module: DeckModule, summary: str, detail: str = ""
+) -> ChangeSet:
+    """The change from ``module``, as loaded, to ``draft``."""
+    try:
+        content = draft.text
+    except WriteError as exc:
+        raise _cannot_edit(module, exc) from exc
+    moot = _moot_edits(module.deck)
+    dropped = [edit.slide for edit in module.edits if id(edit) in moot]
     if dropped:
         listed = ", ".join(dict.fromkeys(dropped))
         summary += f", older edits dropped because the slide is gone: {listed}"
+    if draft.removed_comments:
+        removed = f"removed with their slide: {' '.join(draft.removed_comments)}"
+        detail = "; ".join(filter(None, (detail, removed)))
     before_hash = hashlib.sha256(module.content).hexdigest()
-    return ChangeSet(summary, (FileEdit(module.path, before_hash, content),))
+    return ChangeSet(summary, (FileEdit(module.path, before_hash, content, detail),))
+
+
+def _moot_edits(deck: Deck) -> set[int]:
+    return {id(entry.edit) for entry in skipped(deck) if entry.moot}
+
+
+def _cannot_edit(module: DeckModule, reason: WriteError) -> OpError:
+    return OpError(f"cannot edit {module.path.name}: {reason}")
 
 
 def _check_slides_are_found(edit: Edit, deck: Deck, module: DeckModule) -> None:

@@ -11,10 +11,8 @@ from rich.table import Table
 from inkflow.cli._common import Project, deck_option
 from inkflow.cli.op_commands import command_group
 from inkflow.logging import console
-from inkflow.ops.registry import register_group
+from inkflow.ops.deck import GROUP
 from inkflow.outline import API_VERSION, DeckOutline, SlideOutline, build_outline
-
-GROUP = register_group("deck", "Inspect the deck as a whole.")
 
 
 @command_group(GROUP).command("show")
