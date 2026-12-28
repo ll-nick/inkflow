@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from inkflow import edits
+from inkflow import Slide, animations, edits, transitions
 from inkflow.deck_merging import DeckDraft, MergeError
 from inkflow.deck_writer import DeckModule
 from inkflow.edits import Edit
@@ -251,6 +251,327 @@ class TestMerged:
         )
 
 
+_ON_ONE_LINE = [
+    (
+        """\
+    return Deck(slides=[])
+""",
+        """\
+    return Deck(slides=[Slide("new-slide")])
+""",
+    ),
+    (
+        """\
+    return Deck(slides=[Slide("agenda"), Slide("long-summary", svg="content")])
+""",
+        """\
+    return Deck(
+        slides=[
+            Slide("agenda"),
+            Slide("long-summary", svg="content"),
+            Slide("new-slide"),
+        ]
+    )
+""",
+    ),
+    (
+        """\
+    deck = Deck(title="Talk", slides=[Slide("first"), Slide("b", title="1. Ü")])
+    return deck
+""",
+        """\
+    deck = Deck(
+        title="Talk",
+        slides=[Slide("first"), Slide("b", title="1. Ü"), Slide("new-slide")],
+    )
+    return deck
+""",
+    ),
+    (
+        """\
+    return Deck(
+        title="A talk", slides=[Slide("first", title="1. # The first")], **OPTIONS
+    )
+""",
+        """\
+    return Deck(
+        title="A talk",
+        slides=[Slide("first", title="1. # The first"), Slide("new-slide")],
+        **OPTIONS,
+    )
+""",
+    ),
+    (
+        """\
+    return Deck(
+        title="Talk",
+        slides=[Slide("agenda"), Slide("long-summary", svg="content")],
+    )
+""",
+        """\
+    return Deck(
+        title="Talk",
+        slides=[
+            Slide("agenda"),
+            Slide("long-summary", svg="content"),
+            Slide("new-slide"),
+        ],
+    )
+""",
+    ),
+]
+
+
+class TestAdded:
+    @pytest.mark.parametrize(
+        ("edit", "expected"),
+        [
+            (edits.Add(Slide("x"), before="b"), "A,\n\nX,\n# About b.\nB,  # b\n"),
+            (edits.Add(Slide("x"), after="a"), "A,\nX,\n\n# About b.\nB,  # b\n"),
+            (edits.Add(Slide("x")), "A,\n\n# About b.\nB,  # b\nX,\n"),
+        ],
+        ids=repr,
+    )
+    def test_the_place(self, edit: Edit, expected: str, tmp_path: Path) -> None:
+        def entries(template: str) -> str:
+            for name in "ABX":
+                template = template.replace(f"{name},", f'Slide("{name.lower()}"),')
+            return _in_main(template)
+
+        module = _load(tmp_path, entries("A,\n\n# About b.\nB,  # b\n"))
+
+        assert _draft(module).merged(edit).module.source == entries(expected)
+
+    def test_at_the_end_behind_a_loop(self, tmp_path: Path) -> None:
+        loop = '*[Slide(name) for name in "ab"],\n'
+
+        draft = _draft(_load(tmp_path, _in_main(loop))).merged(edits.Add(Slide("x")))
+
+        assert draft.module.source == _in_main(f'{loop}Slide("x"),\n')
+
+    def test_what_the_slide_needs_is_imported(self, tmp_path: Path) -> None:
+        slide = Slide("x", transition=transitions.Cut())
+
+        draft = _draft(_load(tmp_path, _in_main('Slide("a"),\n'))).merged(
+            edits.Add(slide)
+        )
+
+        assert draft.module.source == _in_main(
+            'Slide("a"),\nSlide("x", transition=transitions.Cut()),\n'
+        ).replace("Deck, Slide", "Deck, Slide, transitions", 1)
+
+    @pytest.mark.parametrize(("before", "after"), _ON_ONE_LINE)
+    def test_a_list_on_one_line(self, before: str, after: str, tmp_path: Path) -> None:
+        def deck_with(body: str) -> str:
+            head = "from inkflow import Deck, Slide\n\nOPTIONS = {}\n\n\ndef main():\n"
+            return head + body
+
+        module = _load(tmp_path, deck_with(before))
+
+        draft = _draft(module).merged(edits.Add(Slide("new-slide")))
+
+        assert draft.module.source == deck_with(after)
+
+    @pytest.mark.parametrize(
+        "code",
+        [
+            "return copy(Deck(slides=[LIST]))",
+            "return Deck(  # note\n        slides=[LIST]\n    )",
+            "return Deck(slides=[LIST])  # note",
+            "return Deck(slides=[LIST], )",
+        ],
+    )
+    def test_code_around_a_long_line_that_it_leaves_alone(
+        self, code: str, tmp_path: Path
+    ) -> None:
+        listed = 'Slide("a", title="A long title for this slide"), Slide("b")'
+        source = (
+            "from copy import copy\n\nfrom inkflow import Deck, Slide\n\n\n"
+            + f"def main() -> Deck:\n    {code.replace('LIST', listed)}\n"
+        )
+
+        with pytest.raises(MergeError, match="new layout"):
+            _ = _draft(_load(tmp_path, source)).merged(
+                edits.Add(Slide("new-slide-with-a-name"))
+            )
+
+    def test_a_list_with_only_a_comment(self, tmp_path: Path) -> None:
+        module = _load(tmp_path, _in_main("# Nothing yet.\n"))
+
+        with pytest.raises(MergeError, match="its list is empty"):
+            _ = _draft(module).merged(edits.Add(Slide("a")))
+
+    def test_a_slide_that_the_code_already_has(self, tmp_path: Path) -> None:
+        source = _in_main('Slide("a"),\nSlide("b"),\n')
+        module = _load(tmp_path, source)
+        draft = DeckDraft(module, (edits.Remove("a"),))
+
+        with pytest.raises(MergeError, match="the code has another slide 'a'"):
+            _ = draft.merged(edits.Add(Slide("a", title="Another")))
+
+
+class TestCopied:
+    def _copied(self, tmp_path: Path, entry: str, copied: Slide, rest: str = "") -> str:
+        """The entry that a copy of the slide ``a`` gets."""
+        prelude = (
+            '\nTITLE = "A"\nA = "a"\n\n\ndef make(name):\n    return Slide(name)\n'
+        )
+        source = _in_main(f"{entry},\n{rest}", prelude).replace(
+            "from inkflow",
+            "import pathlib\nfrom pathlib import Path\n\nfrom inkflow",
+            1,
+        )
+        module = _load(tmp_path, source)
+        draft = _draft(module).merged(edits.Add(copied, after="a"), copy_of="a")
+        lines = draft.module.source.split("\n")
+        for line in source.split("\n"):
+            if line in lines:
+                lines.remove(line)
+        return textwrap.dedent("\n".join(lines))
+
+    @pytest.mark.parametrize(
+        ("entry", "copied", "expected"),
+        [
+            (
+                'Slide("a", title=TITLE)',
+                Slide("b", title="A"),
+                'Slide("b", title=TITLE),',
+            ),
+            ("Slide('a')", Slide("b"), "Slide('b'),"),
+            ('Slide("a", )', Slide("b"), 'Slide("b", ),'),
+            ('Slide(title="ü", name="a")', Slide("b", title="ü"), None),
+            (
+                'Slide("a", md=Path("x/ü.md"), title=TITLE)',
+                Slide("b", md=Path("x/b.md"), title="A"),
+                'Slide("b", md=Path("x/b.md"), title=TITLE),',
+            ),
+            (
+                'Slide("a", svg=Path("a.svg"), md=Path("a.md"), title=TITLE)',
+                Slide("a-2", svg=Path("a-2.svg"), md=Path("a-2.md"), title="A"),
+                'Slide("a-2", svg=Path("a-2.svg"), md=Path("a-2.md"), title=TITLE),',
+            ),
+            (
+                "Slide('a', Path('./x/a.svg'))",
+                Slide("b", Path("x/b.svg")),
+                "Slide('b', Path('x/b.svg')),",
+            ),
+            (
+                'Slide("a", notes=pathlib.Path("a.md"))',
+                Slide("b", notes=Path("b.md")),
+                'Slide("b", notes=pathlib.Path("b.md")),',
+            ),
+            # Written anew, because the text cannot be changed safely.
+            ("Slide(A)", Slide("b"), 'Slide("b"),'),
+            ('Slide("" "a")', Slide("b"), 'Slide("b"),'),
+            ("make('a')", Slide("b"), 'Slide("b"),'),
+            ("Slide('a')", Slide("'"), 'Slide("\'"),'),
+            (
+                'Slide("a", md=Path("x") / "a.md")',
+                Slide("b", md=Path("x/b.md")),
+                'Slide("b", md=Path("x/b.md")),',
+            ),
+            (
+                'Slide("a", md=Path("x", "a.md"))',
+                Slide("b", md=Path("x/b.md")),
+                'Slide("b", md=Path("x/b.md")),',
+            ),
+            (
+                'Slide(("a" if A else "x"), title="A")',
+                Slide("b", title="A"),
+                'Slide("b", title="A"),',
+            ),
+            (
+                'Slide(\n    name=("a"\n    ""), title="ü",\n)',
+                Slide("b", title="ü"),
+                'Slide("b", title="ü"),',
+            ),
+        ],
+    )
+    def test_the_code_of_the_original(
+        self, entry: str, copied: Slide, expected: str | None, tmp_path: Path
+    ) -> None:
+        if expected is None:
+            expected = entry.replace('"a"', '"b"') + ","
+        assert self._copied(tmp_path, entry, copied) == expected
+
+    def test_one_argument_per_line(self, tmp_path: Path) -> None:
+        entry = """\
+Slide(
+    "a",  # the drawing
+    # Slowly.
+    animations=[animations.FadeIn("x", duration=2)],
+)"""
+        source = _in_main(f"# About a.\n{entry},  # beside a\n").replace(
+            "Deck, Slide", "Deck, Slide, animations", 1
+        )
+        copied = Slide("b", animations=[animations.FadeIn("x", duration=2)])
+
+        draft = _draft(_load(tmp_path, source)).merged(
+            edits.Add(copied, after="a"), copy_of="a"
+        )
+
+        new = entry.replace('"a"', '"b"')
+        expected = _in_main(f"# About a.\n{entry},  # beside a\n{new},\n")
+        assert draft.module.source == expected.replace(
+            "Deck, Slide", "Deck, Slide, animations", 1
+        )
+
+    def test_a_shorter_name_with_one_argument_per_line(self, tmp_path: Path) -> None:
+        entry = 'Slide(\n    "long-name",  # note\n    title=TITLE,  # x\n)'
+        source = _in_main(f"{entry},\n", '\nTITLE = "A"\n')
+
+        draft = _draft(_load(tmp_path, source)).merged(
+            edits.Add(Slide("b", title="A"), after="long-name"),
+            copy_of="long-name",
+        )
+
+        copied = entry.replace("long-name", "b")
+        assert draft.copy_problem is None
+        assert draft.module.source == _in_main(
+            f"{entry},\n{copied},\n", '\nTITLE = "A"\n'
+        )
+
+    def test_a_line_that_was_too_long_before(self, tmp_path: Path) -> None:
+        title = "A title " * 10
+        entry = f'Slide(\n    "a",\n    title=TITLE\n    + "{title}",\n)'
+        prelude = '\nTITLE = "A"\n'
+        module = _load(tmp_path, _in_main(f"{entry},\n", prelude))
+        copied = Slide("b", title=f"A{title}")
+
+        draft = _draft(module).merged(edits.Add(copied, after="a"), copy_of="a")
+
+        assert draft.copy_problem is None
+        assert draft.module.source.count(title) == 2
+
+    def test_a_title_of_wide_characters(self, tmp_path: Path) -> None:
+        entry = f'Slide("a", title="{"題" * 25}")'
+        source = _in_main(f"{entry},\n")
+        copied = Slide("a-much-longer-name", title="題" * 25)
+
+        draft = _draft(_load(tmp_path, source)).merged(
+            edits.Add(copied, after="a"), copy_of="a"
+        )
+
+        # On one line it has less than 88 characters, but they are wider than that.
+        assert 'Slide(\n                "a-much-longer-name",\n' in draft.module.source
+
+    @pytest.mark.parametrize("name", ["b", "a-much-longer-name-than-the-old-one"])
+    def test_text_that_would_need_a_new_layout(self, name: str, tmp_path: Path) -> None:
+        title = "A title that fills a line."
+        entry = f'Slide(\n    "aa", svg="content", title="{title}", font_size=20\n)'
+        source = _in_main(f"{entry},\n")
+        copied = Slide(name, svg="content", title=title, font_size=20)
+
+        draft = _draft(_load(tmp_path, source)).merged(
+            edits.Add(copied, after="aa"), copy_of="aa"
+        )
+
+        added = draft.module.source.replace(entry, "")
+        assert (f'Slide("{name}", svg="content", title=' in added) == (name == "b")
+        assert f'"{name}"' in added
+        assert max(map(len, added.split("\n"))) <= 88
+
+
 class TestNotMerged:
     def test_a_comment_without_indentation(self, tmp_path: Path) -> None:
         source = _in_main('Slide("a"),\n# x\nSlide("b"),\n')
@@ -486,6 +807,61 @@ _MIXED = _in_main('Slide("a"),\nSlide("b"),\nSlide("c"),\n*[Slide(n) for n in "x
 
 class TestPending:
     """Merging into a deck that has ``EDITS`` already."""
+
+    def test_an_added_slide_moves_into_the_code(self, tmp_path: Path) -> None:
+        draft = self._with_edits(
+            tmp_path, edits.Add(Slide("new")), edits.Move("new", after="a")
+        )
+        names = _names(draft.deck)
+
+        for edit in draft.pending:
+            draft = draft.pending_merged(edit)
+
+        assert draft.pending == ()
+        assert _names(draft.module.deck) == names == ["a", "new", *"bcxy"]
+        assert draft.text == _MIXED.replace(
+            'Slide("a"),\n', 'Slide("a"),\n            Slide("new"),\n'
+        )
+
+    def test_removing_an_added_slide_takes_it_out_of_the_list(
+        self, tmp_path: Path
+    ) -> None:
+        move = edits.Move("x", after="a")
+        draft = self._with_edits(
+            tmp_path,
+            move,
+            edits.Add(Slide("new"), after="y"),
+            edits.Move("new", after="x"),
+        )
+
+        draft = draft.recorded(edits.Remove("new")).without_undone_additions()
+
+        assert draft.pending == (draft.pending[0],) == (move,)
+
+    @pytest.mark.parametrize(
+        "pending",
+        [
+            (edits.Add(Slide("new"), after="x"), edits.Move("y", after="new")),
+            (edits.Move("x", after="a"),),
+            (edits.Add(Slide("x", title="Skipped")),),
+        ],
+        ids=repr,
+    )
+    def test_an_added_slide_that_other_edits_need(
+        self, pending: tuple[Edit, ...], tmp_path: Path
+    ) -> None:
+        draft = self._with_edits(tmp_path, *pending)
+        name = "new" if len(pending) == 2 else "x"
+
+        draft = draft.recorded(edits.Remove(name))
+
+        assert draft.without_undone_additions() is draft
+
+    def test_a_skipped_new_slide_is_not_lost_by_a_move(self, tmp_path: Path) -> None:
+        draft = self._with_edits(tmp_path, edits.Add(Slide("a", svg="content")))
+
+        with pytest.raises(MergeError, match="would be skipped"):
+            _ = draft.merged(edits.Move("a", after="b"))
 
     def _with_edits(self, tmp_path: Path, *pending: Edit) -> DeckDraft:
         module = _load(tmp_path, _MIXED)

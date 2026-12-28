@@ -57,10 +57,13 @@ __all__ = [
     "DeckModule",
     "Import",
     "RenderedValue",
+    "ValueCode",
     "WriteError",
+    "add_imports",
     "drop_unused_imports",
     "render_value",
     "structure",
+    "value_code",
 ]
 
 DECK_MODULE = "_inkflow_deck"
@@ -91,13 +94,27 @@ class RenderedValue:
     """What the source needs imported."""
 
 
+@dataclass(frozen=True)
+class ValueCode:
+    """The code of a value, not laid out yet."""
+
+    node: Node
+    imports: frozenset[Import]
+    """What the code needs imported."""
+
+
+def value_code(value: object) -> ValueCode:
+    renderer = _Renderer()
+    node = renderer.node(value)
+    return ValueCode(node, frozenset(renderer.imports))
+
+
 def render_value(
     value: object, indent: str = "", head: str = "", tail: str = ""
 ) -> RenderedValue:
     """``<head><value><tail>`` as source lines starting at ``indent``."""
-    renderer = _Renderer()
-    lines = lay_out(renderer.node(value), indent, head, tail)
-    return RenderedValue(lines, frozenset(renderer.imports))
+    code = value_code(value)
+    return RenderedValue(lay_out(code.node, indent, head, tail), code.imports)
 
 
 # ── Values ─────────────────────────────────────────────────────────────────────
@@ -534,6 +551,11 @@ def _with_imports(source: str, needed: frozenset[Import], unused: set[str]) -> s
             new = "".join(_import_lines(module, names)).rstrip("\n") if names else ""
             lines = _replace_statement(lines, statement, new)
     return "".join(lines)
+
+
+def add_imports(source: str, needed: frozenset[Import]) -> str:
+    """``source`` importing what ``needed`` names."""
+    return _with_imports(source, needed, set()) if needed else source
 
 
 def drop_unused_imports(source: str, previous: str) -> str:
