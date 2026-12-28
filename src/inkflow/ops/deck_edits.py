@@ -1,7 +1,8 @@
 """What every op that changes the deck has in common.
 
 An op's request stands for one or more typed edits. `plan_edits` applies them to the
-loaded deck and plans the new text of ``deck.py``.
+loaded deck and plans the new text of ``deck.py``: in the code where that is safe, in
+``EDITS`` otherwise.
 """
 
 from __future__ import annotations
@@ -11,7 +12,7 @@ import difflib
 import hashlib
 from typing import Protocol
 
-from inkflow.deck_merging import DeckDraft
+from inkflow.deck_merging import DeckDraft, MergeError
 from inkflow.deck_writer import DeckModule, WriteError
 from inkflow.edits import (
     Edit,
@@ -44,7 +45,7 @@ class DeckEditRequest(Protocol):
 
 
 def plan_edits(request: DeckEditRequest, context: OpContext, summary: str) -> ChangeSet:
-    """Add the request's edits to ``deck.py``, or nothing if the deck stays the same.
+    """Make the request's edits in ``deck.py``, or nothing if the deck stays the same.
 
     ``summary`` says what the edits do.
     """
@@ -64,9 +65,22 @@ def plan_edits(request: DeckEditRequest, context: OpContext, summary: str) -> Ch
     if _same_slides(module.deck, deck):
         return ChangeSet(f"{summary}: the deck is like that already")
     draft = draft_of(module)
+    reasons: list[str] = []
     for edit in new_edits:
-        draft = draft.recorded(edit)
-    return plan_write(draft, module, summary)
+        try:
+            draft = draft.merged(edit)
+        except MergeError as exc:
+            draft = draft.recorded(edit)
+            reasons.append(str(exc))
+    if not reasons:
+        detail = "changed in the code"
+    elif len(reasons) < len(new_edits):
+        detail = "changed in the code and in EDITS"
+    else:
+        detail = "added to EDITS"
+    if reasons:
+        detail += f" ({'; '.join(dict.fromkeys(reasons))})"
+    return plan_write(draft, module, summary, detail)
 
 
 def loaded_module(context: OpContext) -> DeckModule:

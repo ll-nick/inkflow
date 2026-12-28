@@ -1,10 +1,11 @@
 """Load ``deck.py``, and write the list of edits Inkflow keeps in it.
 
-Commands change a deck by adding to an ``EDITS`` list above ``main()``, which a
-decorator applies to the deck that ``main()`` returns (see `inkflow.edits`). Inkflow
-owns that list, its comment and the decorator: it adds them with the first edit and
-removes them with the last. Of everything else in the file only the imports change,
-and mixed line endings become those of the first line.
+What a command cannot change in the code itself (see `inkflow.deck_merging`) goes into
+an ``EDITS`` list above ``main()``, which a decorator applies to the deck that
+``main()`` returns (see `inkflow.edits`). Inkflow owns that list, its comment and the
+decorator: it adds them with the first edit and removes them with the last. Of
+everything else in the file only the imports change, and mixed line endings become
+those of the first line.
 
 Values have one fixed spelling per class and the layout ruff's formatter produces, so
 writing the same edits twice gives the same text.

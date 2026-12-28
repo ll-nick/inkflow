@@ -1,8 +1,9 @@
 """Changes applied on top of the deck that ``main()`` returns.
 
-Commands such as ``inkflow slide move`` record what they change in an ``EDITS`` list
-in ``deck.py``, so they work on every deck, however its slides are built. Inkflow
-writes the list and the decorator that applies it:
+Commands such as ``inkflow slide move`` change the code of ``deck.py`` where that is
+safe. Everything else they record in an ``EDITS`` list in ``deck.py``, so they work on
+every deck, however its slides are built. Inkflow writes the list and the decorator
+that applies it:
 
 ```python
 from inkflow import Deck, edits
