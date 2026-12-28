@@ -35,7 +35,7 @@ def remove(request: SlideRemoveRequest, context: OpContext) -> ChangeSet:
     `inkflow deck show` lists the names. If one of them is not in the deck, nothing
     is removed.
     """
-    removed = [edit.slide for edit in request.edits()]
+    removed = [edit.changed_slide for edit in request.edits()]
     noun = "slide" if len(removed) == 1 else "slides"
     return plan_edits(request, context, f"{noun} {', '.join(removed)} removed")
 

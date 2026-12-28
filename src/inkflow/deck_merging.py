@@ -83,7 +83,10 @@ class DeckDraft:
         expected: Deck,
     ) -> DeckDraft:
         # The new place of a slide replaces where older edits put it.
-        kept = (*(e for e in earlier if e.slide != edit.slide), *later)
+        kept = (
+            *(e for e in earlier if e.changed_slide != edit.changed_slide),
+            *later,
+        )
         try:
             # Python has shown the syntax warnings of deck.py when it was loaded.
             with warnings.catch_warnings():
@@ -190,7 +193,7 @@ class _SlideList:
         if problem is not None:
             raise MergeError(problem.message)
         display = _written_out_list(module)
-        index = _index_of(edit.slide, deck, display)
+        index = _index_of(edit.changed_slide, deck, display)
         if not isinstance(edit, Move):
             return cls(display, index, None)
         (other_name,) = edit.slides_needed[1:]

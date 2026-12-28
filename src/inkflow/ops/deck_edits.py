@@ -112,7 +112,7 @@ def plan_write(
     except WriteError as exc:
         raise _cannot_edit(module, exc) from exc
     moot = _moot_edits(module.deck)
-    dropped = [edit.slide for edit in module.edits if id(edit) in moot]
+    dropped = [edit.changed_slide for edit in module.edits if id(edit) in moot]
     if dropped:
         listed = ", ".join(dict.fromkeys(dropped))
         summary += f", older edits dropped because the slide is gone: {listed}"
