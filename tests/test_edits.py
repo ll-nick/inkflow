@@ -206,10 +206,11 @@ class TestSkipped:
         assert _ids(deck) == ["a", "a-2"]
 
     def test_edits_skipped_in_an_imported_deck_are_reported(self) -> None:
-        inner = _apply(_deck("a"), edits.Move("x", after="a"))
+        with collect_logs(logging.WARNING) as entries:
+            inner = _apply(_deck("a"), edits.Move("x", after="a"))
+            outer = _apply(inner, edits.Move("y", after="a"))
 
-        outer = _apply(inner, edits.Move("y", after="a"))
-
+        assert len(entries) == 2
         assert [s.edit.slide for s in edits.skipped(outer)] == ["x", "y"]
 
     def test_a_deck_without_edits_skipped_none(self) -> None:

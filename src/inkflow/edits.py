@@ -1,8 +1,9 @@
 """Changes applied on top of the deck that ``main()`` returns.
 
-Commands such as ``inkflow slide move`` record what they change in an ``EDITS`` list
-in ``deck.py``, so they work on every deck, however its slides are built. Inkflow
-writes the list and the decorator that applies it:
+Commands such as ``inkflow slide move`` change the code of ``deck.py`` where that is
+safe. Everything else they record in an ``EDITS`` list in ``deck.py``, so they work on
+every deck, however its slides are built. Inkflow writes the list and the decorator
+that applies it:
 
 ```python
 from inkflow import Deck, edits
@@ -56,6 +57,7 @@ P = ParamSpec("P")
 # Plain attributes, not dataclass fields, so they stay out of the deck's own data.
 _SKIPPED = "_inkflow_skipped_edits"
 _APPLIES = "_inkflow_applies_edits"
+_UNEDITED = "_inkflow_unedited_deck"
 
 
 @dataclass(frozen=True)
@@ -200,28 +202,30 @@ def applied_by(main: object) -> Sequence[Edit] | None:
     return cast("Sequence[Edit] | None", getattr(main, _APPLIES, None))
 
 
-def _edited(deck: object, edits: Sequence[Edit]) -> Deck:
-    if not isinstance(deck, Deck):
-        raise TypeError(f"main() must return a Deck, not {deck!r}")
+def edited(deck: Deck, edits: Sequence[Edit]) -> Deck:
+    """``deck`` with ``edits`` applied in order, without those that are skipped."""
     # A deck from another deck's main() can carry edits that were skipped there.
     skipped_edits = list(skipped(deck))
-    deck = copy.copy(deck)
+    result = copy.copy(deck)
     for index, edit in enumerate(edits):
-        problem = slide_problem(edit, deck)
+        problem = slide_problem(edit, result)
         if problem is None:
-            deck = edit.apply(deck)
+            result = edit.apply(result)
             continue
-        own_problem = _name_problem(edit.slide, deck)
+        own_problem = _name_problem(edit.slide, result)
         moot = (own_problem is None or own_problem.count == 0) and any(
             isinstance(later, Remove) and later.slide == edit.slide
             for later in edits[index:]
         )
-        entry = SkippedEdit(edit, problem, moot)
-        skipped_edits.append(entry)
-        if not moot:
-            logger.warning(entry.message)
-    setattr(deck, _SKIPPED, tuple(skipped_edits))
-    return deck
+        skipped_edits.append(SkippedEdit(edit, problem, moot))
+    setattr(result, _SKIPPED, tuple(skipped_edits))
+    setattr(result, _UNEDITED, deck)
+    return result
+
+
+def unedited(deck: Deck) -> Deck:
+    """What ``main()`` returned before its edits were applied."""
+    return cast("Deck", getattr(deck, _UNEDITED, deck))
 
 
 def apply(edits: Sequence[Edit]) -> Callable[[Callable[P, Deck]], Callable[P, Deck]]:
@@ -229,10 +233,17 @@ def apply(edits: Sequence[Edit]) -> Callable[[Callable[P, Deck]], Callable[P, De
 
     def decorate(main: Callable[P, Deck]) -> Callable[P, Deck]:
         @functools.wraps(main)
-        def edited(*args: P.args, **kwargs: P.kwargs) -> Deck:
-            return _edited(main(*args, **kwargs), edits)
+        def edited_main(*args: P.args, **kwargs: P.kwargs) -> Deck:
+            deck = cast("object", main(*args, **kwargs))
+            if not isinstance(deck, Deck):
+                raise TypeError(f"main() must return a Deck, not {deck!r}")
+            result = edited(deck, edits)
+            for entry in skipped(result)[len(skipped(deck)) :]:
+                if not entry.moot:
+                    logger.warning(entry.message)
+            return result
 
-        setattr(edited, _APPLIES, edits)
-        return edited
+        setattr(edited_main, _APPLIES, edits)
+        return edited_main
 
     return decorate

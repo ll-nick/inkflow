@@ -262,8 +262,20 @@ commands:
         deck: ["$files([\".py\"])"]
 
   - name: deck
-    description: Inspect the deck as a whole.
+    description: Work on the deck as a whole.
     commands:
+      - name: merge-edits
+        description: Merge the edits in EDITS into the code of deck.py where that is safe.
+        flags:
+          -d, --deck=: Path to deck.py
+          -n, --dry-run: Show what would change without writing
+          --check: Exit 1 if anything would change, without writing
+          --diff: Print the changes as a unified diff, without writing
+          --json: Print what changed as JSON
+        completion:
+          flag:
+            deck: ["$files([\".py\"])"]
+
       - name: show
         description: Describe every slide, its source, zones and cues.
         flags:

@@ -241,14 +241,26 @@ Slide("media-right", id="demo-video", zones={"media": Video("assets/demo.mp4")})
 ```
 
 Add `--diff` to see the change without writing it.
+The commands run the changed `deck.py` to check the result, also with `--diff`.
 
 `slide remove` only takes a slide out of the deck.
 Its SVG, Markdown and notes files stay on disk.
 
-The commands also work when a loop or a helper builds the slides,
-because they leave the code of `main()` alone.
-Instead they keep a list of edits above it, which is applied to the deck that `main()` returns.
 The only condition is that `deck.py` defines `main()` itself, with `def main()` at the top level.
+
+If the slides are written out in `Deck(slides=[...])`,
+one per line or all on one line,
+the commands change that list.
+An entry is moved as it is, so it can also be a call of your own helper or contain computed values.
+If another version of the talk uses the same list, it changes too,
+as it does when you edit the list by hand.
+Comments right above a slide belong to it: they move with the slide and are removed with it.
+The output names the comments that were removed.
+
+The commands also work when the code builds its slides in another way,
+for example in a loop, in a helper that returns several, or in a list outside `Deck(...)`.
+The same goes for a slide that stands between two such loops or helpers in the list.
+They then keep a list of edits above `main()`, which is applied to the deck that it returns.
 
 ```python
 # Changes made with Inkflow on top of main(). Inkflow rewrites this list.
@@ -264,7 +276,8 @@ def main() -> Deck:
 ```
 
 You can change or delete entries by hand.
-To make an edit permanent in your own code, change the code and delete the entry.
+`inkflow deck merge-edits` moves entries into the code of `deck.py` where that is safe,
+and says why the others stay.
 Comments inside the list are lost when Inkflow writes it the next time.
 The [edits reference](../reference/edits.md) describes each edit.
 

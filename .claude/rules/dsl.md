@@ -53,4 +53,4 @@ A copy keeps where the object was constructed and does not run an author's `__po
 `SourceTracked` records the constructor call site of each instance as a plain attribute,
 not a dataclass field, so it never affects equality, repr or `dataclasses.fields()`.
 Serializers must therefore iterate `fields()`, never `vars()`.
-Messages cite it as `deck.py:57`. Deck edits do not use it.
+Messages cite it as `deck.py:57`, and deck edits use it to find the `Deck(...)` call.

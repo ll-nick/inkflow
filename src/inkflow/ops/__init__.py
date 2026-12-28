@@ -8,7 +8,7 @@ are generated from that registry.
 
 from __future__ import annotations
 
-from inkflow.ops import layout, parent, slide, svg, theme
+from inkflow.ops import deck, layout, parent, slide, svg, theme
 from inkflow.ops.changeset import ChangeSet, ConflictError, FileEdit, OpError
 from inkflow.ops.registry import DeckUse, OpContext, OpResult, registered_ops
 
@@ -20,6 +20,7 @@ __all__ = [
     "OpContext",
     "OpError",
     "OpResult",
+    "deck",
     "layout",
     "parent",
     "registered_ops",

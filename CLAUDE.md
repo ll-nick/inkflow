@@ -33,7 +33,7 @@ The package manager is pnpm.
 | `src/inkflow/{pipeline,ids,content,zones,steps,markdown,svg,svgio,clean,loaders}.py` | slide SVG and Markdown to annotated SVG | `pipeline.md` |
 | `src/inkflow/{layout,sync,verify}.py`, `theme/` | layout chains, overlays, editor previews, built-in theme | `composition.md` |
 | `src/inkflow/{assets,fonts,export,chromium}.py` | asset references, font embedding, static and PDF output | `assets-and-export.md` |
-| `src/inkflow/ops/`, `cli/`, `{deck_writer,outline}.py` | deck and file edits, and the commands generated from them | `ops-and-cli.md` |
+| `src/inkflow/ops/`, `cli/`, `{deck_writer,deck_merging,outline}.py` | deck and file edits, and the commands generated from them | `ops-and-cli.md` |
 | `src/inkflow/{server,logging}.py`, `presenter.html` | live server, reload, logs, position sync | `server-and-sync.md` |
 | `src/ts/shared/`, `src/ts/presenter/status.ts` | step engine and authored camera | `step-engine.md` |
 | `src/ts/presenter/{transitions,morph}.ts` | slide transitions | `slide-transitions.md` |

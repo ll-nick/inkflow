@@ -38,7 +38,6 @@ from inkflow.cli._common import (
 )
 from inkflow.logging import report
 from inkflow.ops import ChangeSet, DeckUse, OpContext, OpError, OpResult
-from inkflow.ops.changeset import split_lines
 from inkflow.ops.registry import (
     FIELD_HELP_KEY,
     FieldHelp,
@@ -47,6 +46,7 @@ from inkflow.ops.registry import (
     registered_ops,
 )
 from inkflow.outline import API_VERSION
+from inkflow.text import split_lines
 
 if TYPE_CHECKING:
     from _typeshed import DataclassInstance

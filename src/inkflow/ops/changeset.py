@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import difflib
 import hashlib
-import io
 import os
 import shutil
 import uuid
@@ -18,6 +17,7 @@ from inkflow.svgio import (
     serialize_svg_for,
     svg_matches_file,
 )
+from inkflow.text import split_lines
 
 __all__ = [
     "ChangeSet",
@@ -26,7 +26,6 @@ __all__ = [
     "OpError",
     "file_hash",
     "read_svg",
-    "split_lines",
 ]
 
 
@@ -92,14 +91,6 @@ class FileEdit:
             line if line.endswith("\n") else f"{line}\n\\ No newline at end of file\n"
             for line in lines
         )
-
-
-def split_lines(text: str) -> list[str]:
-    """Lines with their endings as they are, so a diff shows when only those change.
-
-    ``str.splitlines`` would also break at a form feed or U+2028.
-    """
-    return io.StringIO(text, newline="\n").readlines()
 
 
 @dataclass(frozen=True)

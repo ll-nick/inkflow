@@ -167,6 +167,73 @@ class TestMove:
         assert '+    edits.Move("a", after="b"),' in edit["diff"]
 
 
+class TestInTheCode:
+    def test_written_out_slides_change_in_the_code(self) -> None:
+        _deck_with('Slide("a"), Slide("b"), Slide("c")')
+
+        moved = _run_ok("slide", "move", "a", "--after", "b")
+        removed = _run_ok("slide", "remove", "c")
+
+        assert "changed in the code" in moved.output
+        assert "changed in the code" in removed.output
+        source = Path("deck.py").read_text(encoding="utf-8")
+        assert 'slides=[Slide("b"), Slide("a")]' in source
+        assert "EDITS" not in source
+
+    def test_what_does_not_fit_goes_into_edits(self) -> None:
+        _deck_with('Slide("a"), Slide("b"), *[Slide(n) for n in "c"]')
+
+        result = _run_ok("slide", "remove", "c", "a")
+
+        output = " ".join(result.output.split())
+        reason = "slide 'c' comes from a starred entry or stands between two of them"
+        assert f"changed in the code and in EDITS ({reason})" in output
+        source = Path("deck.py").read_text(encoding="utf-8")
+        assert 'slides=[Slide("b"), *' in source
+        assert 'EDITS = [\n    edits.Remove("c"),\n]\n' in source
+        assert _ids() == ["b"]
+
+    def test_a_reason_that_several_edits_share_is_given_once(self) -> None:
+        _deck_with('Slide("a"), *[Slide(n) for n in "bc"]')
+
+        output = " ".join(_run_ok("slide", "move", "a", "--after", "c").output.split())
+        assert "added to EDITS (slide 'c' comes from a starred entry" in output
+
+        _deck_with("Slide(n) for n in 'abc'")
+        output = " ".join(_run_ok("slide", "remove", "a", "b").output.split())
+        assert output.count("the deck is not made by") == 1
+
+    def test_removed_comments_are_named(self) -> None:
+        _deck_with(
+            '\n        # A\n        Slide("a"),\n        # B\n        Slide("b"),'
+            + '\n        Slide("c"),\n    '
+        )
+
+        result = _run_ok("slide", "remove", "a", "b")
+
+        output = " ".join(result.output.split())
+        assert "removed with their slide: # A # B" in output
+
+    def test_a_file_that_is_not_utf_8_is_refused(self) -> None:
+        source = (
+            "# coding: latin-1\nfrom inkflow import Deck, Slide\n\n\ndef main():\n"
+            + '    return Deck(title="é", slides=[Slide("a"), Slide("b")])\n'
+        )
+        _ = Path("deck.py").write_bytes(source.encode("latin-1"))
+
+        result = _run("slide", "remove", "a")
+
+        assert result.exit_code == 1
+        assert "cannot edit deck.py: deck.py is not saved as UTF-8" in " ".join(
+            result.output.split()
+        )
+
+    def test_a_loop_is_not_run_again(self) -> None:
+        _write("deck.py", _LOOP.replace("    # Built", "    print('ran')\n    # Built"))
+
+        assert _run_ok("slide", "remove", "a").output.count("ran") == 1
+
+
 class TestRemove:
     def test_removes_several_slides_and_keeps_their_files(self) -> None:
         _ = _run_ok("slide", "remove", "a", "c", "a")

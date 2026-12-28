@@ -13,7 +13,7 @@ from inkflow.animations import Enter, FadeIn
 from inkflow.manifest import Deck, Image, TextBox
 from inkflow.overlay import Overlay
 from inkflow.pipeline import _serialize_transition, _set_fields
-from inkflow.provenance import SourceLocation, source_location
+from inkflow.provenance import SourceLocation, _decoded_positions, source_location
 
 
 def _run_deck_source(source: str, path: Path) -> dict[str, object]:
@@ -74,6 +74,18 @@ class TestCallSite:
 
         assert _location(first) == _location(second)
         assert _location(first).line == 4
+
+    def test_a_long_main_is_decoded_only_once(self, tmp_path: Path) -> None:
+        # Decoding the positions of a function takes as long as the function is.
+        slides = "\n".join(f"    Slide('{n}')," for n in range(300))
+        decoded = _decoded_positions.cache_info().misses
+
+        _ = _run_deck_source(
+            f"from inkflow import Slide\nSLIDES = [\n{slides}\n]\n",
+            tmp_path / "deck.py",
+        )
+
+        assert _decoded_positions.cache_info().misses - decoded == 1
 
     def test_nested_values_record_their_own_call_site(self, tmp_path: Path) -> None:
         namespace = _run_deck_source(

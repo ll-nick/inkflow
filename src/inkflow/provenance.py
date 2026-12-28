@@ -10,8 +10,9 @@ from __future__ import annotations
 
 import inspect
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
-from types import FrameType
+from types import CodeType, FrameType
 from typing import Self
 
 __all__ = ["SourceLocation", "SourceTracked", "source_location", "written_at"]
@@ -19,6 +20,14 @@ __all__ = ["SourceLocation", "SourceTracked", "source_location", "written_at"]
 # Namespaced: user subclasses of Animation/Transition add their own fields, and this
 # attribute must never collide with one of them.
 _ATTRIBUTE = "_inkflow_source_location"
+
+_Position = tuple[int | None, int | None, int | None, int | None]
+
+
+# Decoding takes as long as the function is, and every object in main() needs it.
+@lru_cache(maxsize=256)
+def _decoded_positions(code: CodeType) -> list[_Position]:
+    return list(code.co_positions())
 
 
 @dataclass(frozen=True)
@@ -40,7 +49,7 @@ class SourceLocation:
         code = frame.f_code
         # One position entry per 2-byte code unit; f_lasti is the byte offset of the
         # instruction executing the call.
-        positions = list(code.co_positions())
+        positions = _decoded_positions(code)
         index = frame.f_lasti // 2
         start_line, end_line, column, end_column = (
             positions[index] if 0 <= index < len(positions) else (None,) * 4

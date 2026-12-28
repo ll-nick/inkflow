@@ -1,10 +1,11 @@
 """Load ``deck.py``, and write the list of edits Inkflow keeps in it.
 
-Commands change a deck by adding to an ``EDITS`` list above ``main()``, which a
-decorator applies to the deck that ``main()`` returns (see `inkflow.edits`). Inkflow
-owns that list, its comment and the decorator: it adds them with the first edit and
-removes them with the last. Of everything else in the file only the imports change,
-and mixed line endings become those of the first line.
+What a command cannot change in the code itself (see `inkflow.deck_merging`) goes into
+an ``EDITS`` list above ``main()``, which a decorator applies to the deck that
+``main()`` returns (see `inkflow.edits`). Inkflow owns that list, its comment and the
+decorator: it adds them with the first edit and removes them with the last. Of
+everything else in the file only the imports change, and mixed line endings become
+those of the first line.
 
 Values have one fixed spelling per class and the layout ruff's formatter produces, so
 writing the same edits twice gives the same text.
@@ -31,9 +32,11 @@ from pathlib import Path
 from typing import TYPE_CHECKING, TypeAlias, cast
 
 import inkflow
-from inkflow.edits import Edit, applied_by
+from inkflow.edits import Edit, applied_by, unedited
 from inkflow.enums import Easing, Trigger
+from inkflow.logging import logger
 from inkflow.manifest import Deck, Inline
+from inkflow.text import split_at, split_lines
 from inkflow.themes import Theme
 
 if TYPE_CHECKING:
@@ -45,6 +48,7 @@ __all__ = [
     "Import",
     "RenderedValue",
     "WriteError",
+    "drop_unused_imports",
     "render_value",
     "structure",
 ]
@@ -411,12 +415,18 @@ def _call_main(module: types.ModuleType, path: Path) -> Deck:
 
 
 @contextmanager
-def _deck_module_restored() -> Generator[None]:
-    """Put the loaded ``deck.py`` back into ``sys.modules`` after a trial run."""
+def _trial_run() -> Generator[None]:
+    """Put the loaded ``deck.py`` back into ``sys.modules`` afterwards.
+
+    What it logs is left out, because loading it has logged that already.
+    """
     previous = sys.modules.get(DECK_MODULE)
+    was_disabled = logger.disabled
+    logger.disabled = True
     try:
         yield
     finally:
+        logger.disabled = was_disabled
         if previous is None:
             _ = sys.modules.pop(DECK_MODULE, None)
         else:
@@ -437,17 +447,6 @@ def _is_docstring(statement: ast.stmt) -> bool:
         and isinstance(statement.value, ast.Constant)
         and isinstance(statement.value.value, str)
     )
-
-
-def _split_lines(source: str) -> list[str]:
-    """Lines as Python counts them: ``str.splitlines`` also breaks at a form feed."""
-    return io.StringIO(source).readlines()
-
-
-def _split_at(line: str, column: int) -> tuple[str, str]:
-    """``line`` around ``column``, a UTF-8 byte offset as ``ast`` reports it."""
-    encoded = line.encode()
-    return encoded[:column].decode(), encoded[column:].decode()
 
 
 def _import_order(name: str) -> tuple[int, str]:
@@ -484,10 +483,14 @@ def _is_extendable(statement: ast.stmt, source: str) -> bool:
 def _names_in_use(tree: ast.Module) -> set[str]:
     """Every name the module mentions, also inside a string outside the body of
     ``main()``, which can be a quoted annotation or an entry of ``__all__``."""
-    in_body = {
+    not_names = {
         id(node)
         for statement in _main_function(tree).body
         for node in ast.walk(statement)
+    }
+    # A docstring only talks about names.
+    not_names |= {
+        id(node.value) for node in ast.walk(tree) if isinstance(node, ast.Expr)
     }
     used: set[str] = set()
     for node in ast.walk(tree):
@@ -496,7 +499,7 @@ def _names_in_use(tree: ast.Module) -> set[str]:
         elif (
             isinstance(node, ast.Constant)
             and isinstance(node.value, str)
-            and id(node) not in in_body
+            and id(node) not in not_names
         ):
             used.update(re.findall(r"\w+", node.value))
     return used
@@ -519,11 +522,11 @@ def _replace_statement(lines: list[str], statement: ast.stmt, new: str) -> list[
     not removed, because its separator would be left behind.
     """
     start, end = statement.lineno - 1, cast("int", statement.end_lineno)
-    before, _ = _split_at(lines[start], statement.col_offset)
-    _, after = _split_at(lines[end - 1], cast("int", statement.end_col_offset))
+    before, _ = split_at(lines[start], statement.col_offset)
+    _, after = split_at(lines[end - 1], cast("int", statement.end_col_offset))
     if not new:
         return lines if before or after.strip() else [*lines[:start], *lines[end:]]
-    replaced = _split_lines(before + new + after)
+    replaced = split_lines(before + new + after)
     return [*lines[:start], *replaced, *lines[end:]]
 
 
@@ -533,7 +536,7 @@ def _with_imports(source: str, needed: frozenset[Import], unused: set[str]) -> s
     tree = ast.parse(source)
     # The names are used above main(), so an import below it comes too late.
     above_main = tree.body[: tree.body.index(_main_function(tree))]
-    lines = _split_lines(source)
+    lines = split_lines(source)
     extendable = [
         cast("ast.ImportFrom", statement)
         for statement in above_main
@@ -579,6 +582,12 @@ def _with_imports(source: str, needed: frozenset[Import], unused: set[str]) -> s
             new = "".join(_import_lines("inkflow", names)).rstrip("\n") if names else ""
             lines = _replace_statement(lines, statement, new)
     return "".join(lines)
+
+
+def drop_unused_imports(source: str, previous: str) -> str:
+    """``source`` without the inkflow names that only ``previous`` still used."""
+    unused = _names_in_use(ast.parse(previous)) - _names_in_use(ast.parse(source))
+    return _with_imports(source, frozenset(), unused) if unused else source
 
 
 def _render_edits(edits: Sequence[Edit]) -> RenderedValue:
@@ -641,7 +650,7 @@ def _blank_lines_after_import(tree: ast.Module, lines: list[str], end: int) -> i
 
 def _with_edits_added(source: str, statement: list[str]) -> str:
     tree = ast.parse(source)
-    lines = _split_lines(source)
+    lines = split_lines(source)
     main = _main_function(tree)
     first = _first_line_of(main) - 1
     code_end = max(
@@ -667,9 +676,11 @@ def _with_edits_added(source: str, statement: list[str]) -> str:
 
 def _with_edits_removed(source: str) -> str:
     tree = ast.parse(source)
-    lines = _split_lines(source)
+    lines = split_lines(source)
     decorator = _edits_decorator(_main_function(tree))
-    del lines[decorator.lineno - 1 : cast("int", decorator.end_lineno)]
+    end = cast("int", decorator.end_lineno)
+    _, comment = split_at(lines[end - 1], cast("int", decorator.end_col_offset))
+    lines[decorator.lineno - 1 : end] = [comment.lstrip()] if comment.strip() else []
     statement = _edits_statement(tree)
     without = _replace_statement(lines, statement, "")
     if without == lines:
@@ -715,6 +726,14 @@ class DeckModule:
         return tuple(cast("Sequence[Edit]", self.module.__dict__["EDITS"]))
 
     @property
+    def unedited_deck(self) -> Deck:
+        """What ``main()`` makes without ``EDITS``.
+
+        It can start from another deck that has edits of its own. Those stay.
+        """
+        return unedited(self.deck) if self._has_edits else self.deck
+
+    @property
     def _has_edits(self) -> bool:
         if "EDITS" not in self.module.__dict__:
             return False
@@ -726,11 +745,32 @@ class DeckModule:
             )
         return True
 
+    def rewritten(self, source: str, edits: Sequence[Edit]) -> DeckModule:
+        """``deck.py`` as it would be with ``source`` and ``edits``.
+
+        Runs it, including ``main()``, without writing the file. ``source`` keeps the
+        ``EDITS`` statement and the decorator as they are. Raises `WriteError` when
+        the result does not run.
+        """
+        changed = dataclasses.replace(self, content=self._file_text(source).encode())
+        if tuple(edits) != self.edits:
+            content = changed.with_edits(edits).encode()
+            changed = dataclasses.replace(self, content=content)
+        try:
+            with _trial_run():
+                module = _execute(changed.content, self.path)
+                deck = _call_main(module, self.path)
+        except (Exception, SystemExit) as exc:
+            raise WriteError(f"the changed deck.py does not run: {exc!r}") from exc
+        return dataclasses.replace(changed, module=module, deck=deck)
+
     def with_edits(self, edits: Sequence[Edit]) -> str:
         """The new text of ``deck.py`` with ``edits`` as its ``EDITS``.
 
         Raises `WriteError` when running the new source would not apply them.
         """
+        if not edits and not self._has_edits:
+            return self._file_text(self.source)
         if self.module.__dict__.get("edits", inkflow.edits) is not inkflow.edits:
             raise WriteError("it uses the name edits for something else")
         try:
@@ -745,15 +785,13 @@ class DeckModule:
         rendered = _render_edits(edits)
         needed = rendered.imports | {Import("inkflow", "edits")}
         if not self._has_edits:
-            if not edits:
-                return source
             return _with_edits_added(
                 _with_imports(source, needed, set()), rendered.lines
             )
         if edits:
             statement = _edits_statement(ast.parse(source))
             text = "\n".join(rendered.lines)
-            written = "".join(_replace_statement(_split_lines(source), statement, text))
+            written = "".join(_replace_statement(split_lines(source), statement, text))
         else:
             written = _with_edits_removed(source)
             needed = frozenset[Import]()
@@ -767,9 +805,9 @@ class DeckModule:
         on every run could not be compared anyway.
         """
         try:
-            with _deck_module_restored():
+            with _trial_run():
                 module = _execute(written, self.path)
-        except Exception as exc:
+        except (Exception, SystemExit) as exc:
             raise WriteError(f"the written deck.py does not run: {exc!r}") from exc
         listed = cast("object", module.__dict__.get("EDITS"))
         if applied_by(module.__dict__.get("main")) is not listed:

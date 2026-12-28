@@ -4,6 +4,7 @@ paths:
   - "src/inkflow/cli/**"
   - "src/inkflow/completions/**"
   - "src/inkflow/deck_writer.py"
+  - "src/inkflow/deck_merging.py"
   - "src/inkflow/outline.py"
   - "src/inkflow/label2id.py"
   - "src/inkflow/colors.py"
@@ -37,10 +38,12 @@ It is a public interface for editors and agents, so treat its shape as a contrac
 
 # Editing `deck.py`
 
-An op changes the deck by adding a typed edit to the `EDITS` list in `deck.py`,
+An op changes the deck through typed edits.
+An edit is made in the code itself if its slides are written out in `Deck(slides=[...])`.
+Whatever else uses that code changes too, as it does when the author edits it.
+Any other edit goes into the `EDITS` list,
 which `@edits.apply(EDITS)` applies to whatever `main()` returns.
 That works however the slides are built, as long as `deck.py` has a top-level `def main()`.
-The body of `main()` belongs to the author and is never changed.
 
 - An op's request has an `edits()` method that returns the edits it stands for,
   and `ops/deck_edits.py` does the rest for every op.
@@ -53,7 +56,17 @@ The body of `main()` belongs to the author and is never changed.
 - The decorator records skipped edits on the deck. `edits.skipped(deck)` is how `verify` learns of them.
   Edits of a slide that the list removes anyway are moot, and the next write drops them.
 - The written source is run to check that `main` applies exactly the new list.
-  `main()` itself is not called, because decks can have side effects or differ on every run.
+  `main()` itself is not called for that, because decks can have side effects or differ on every run.
+- `DeckDraft` in `deck_merging.py` makes an edit in the code instead of in the list.
+  It looks only at the list in the `Deck(...)` call that made the deck, which provenance leads to,
+  and refuses anything it does not recognize with a `MergeError`.
+  Never follow variables or ask what else uses the code: that cannot be made complete.
+- An entry without a star is exactly one slide, so it moves as text, whatever its code does.
+- The changed source is run, `main()` included.
+  It is refused unless the deck is right with and without `EDITS`, and no pending edit is skipped.
+  That covers only this run of this deck.
+- `test_merge_damage.py` merges every edit into every deck of the repo.
+  Extend what can be merged only together with that test.
 - `DeckModule.source` has `\n` line endings, the text `with_edits` returns has those of the file.
   Hash `DeckModule.content`, never the source.
 - `DeckModule.load` is the only code that runs `deck.py`, for the server and every command.
