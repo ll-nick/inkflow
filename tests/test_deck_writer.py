@@ -573,7 +573,8 @@ class TestRefusals:
         with pytest.raises(WriteError, match="shares its line"):
             _ = _module(tmp_path, source).with_edits([])
 
-    def test_a_source_that_does_not_run_again(self, tmp_path: Path) -> None:
+    @pytest.mark.parametrize("error", ["RuntimeError", "SystemExit"])
+    def test_a_source_that_does_not_run_again(self, error: str, tmp_path: Path) -> None:
         module = _module(
             tmp_path,
             """\
@@ -582,13 +583,13 @@ class TestRefusals:
             from inkflow import Deck
 
             if hasattr(sys, "_inkflow_test_ran"):
-                raise RuntimeError("only runs once")
+                raise ERROR("only runs once")
             sys._inkflow_test_ran = True
 
 
             def main():
                 return Deck()
-            """,
+            """.replace("ERROR", error),
         )
         try:
             with pytest.raises(WriteError, match="only runs once"):
