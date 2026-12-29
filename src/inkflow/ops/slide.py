@@ -10,6 +10,7 @@ from inkflow.edits import Add, Move, Remove
 from inkflow.manifest import Deck, Slide
 from inkflow.ops.changeset import ChangeSet, OpError, read_svg
 from inkflow.ops.deck_edits import (
+    check_slide_is_found,
     loaded_module,
     plan_edits,
     refusing_invalid_edits,
@@ -21,15 +22,18 @@ from inkflow.ops.registry import (
     register,
     register_group,
 )
+from inkflow.ops.slide_files import copy_slide
 from inkflow.references import Layout, from_attribute, name_fault
 from inkflow.slides import SlideFileError, file_by_name, find_svg
 
 __all__ = [
     "GROUP",
     "SlideAddRequest",
+    "SlideDuplicateRequest",
     "SlideMoveRequest",
     "SlideRemoveRequest",
     "add",
+    "duplicate",
     "move",
     "remove",
 ]
@@ -146,6 +150,52 @@ def add(request: SlideAddRequest, context: OpContext) -> ChangeSet:
         edit = Add(slide, before=request.before, after=request.after)
     summary = f"slide {name} added {_place(request.before, request.after)}"
     return plan_edits([edit], context, summary)
+
+
+@dataclass(frozen=True)
+class SlideDuplicateRequest:
+    slide: str = field(metadata=described("The slide to copy.", "SLIDE"))
+    name: str | None = field(
+        default=None,
+        metadata=described("Name of the copy (default: SLIDE with a number).", "NAME"),
+    )
+    before: str | None = field(
+        default=None, metadata=described("Add the copy in front of this slide.", "NAME")
+    )
+    after: str | None = field(
+        default=None,
+        metadata=described("Add the copy behind this slide (default: SLIDE).", "NAME"),
+    )
+
+
+@register(GROUP, "duplicate", SlideDuplicateRequest, ChangeSet, deck=DeckUse.REQUIRED)
+def duplicate(request: SlideDuplicateRequest, context: OpContext) -> ChangeSet:
+    """Copy a slide together with its files, right behind the original.
+
+    The copies of its SVG, Markdown and notes files lie next to the originals and have
+    the name of the new slide. Layouts, media, CSS files and everything outside the
+    project stay shared. Nothing is overwritten.
+
+    \b
+        inkflow slide duplicate intro
+        inkflow slide duplicate intro --name outro --after summary
+    """
+    module = loaded_module(context)
+    check_slide_is_found(request.slide, module)
+    name = request.name or free_name(request.slide, module.deck)
+    check_new_name(name, module.deck)
+    original = next(s for s in module.deck.slides if s.name == request.slide)
+    copied = copy_slide(original, name, context, module.path.parent)
+    is_placed = request.before is not None or request.after is not None
+    after = request.after if is_placed else request.slide
+    with refusing_invalid_edits():
+        edit = Add(copied.slide, before=request.before, after=after)
+    summary = f"slide {request.slide} copied as {name} {_place(request.before, after)}"
+    if copied.shared:
+        summary += f", still shared because outside the project: {copied.shared}"
+    return plan_edits(
+        [edit], context, summary, copy_of=request.slide, new_files=copied.files
+    )
 
 
 def check_new_name(name: str, deck: Deck) -> None:

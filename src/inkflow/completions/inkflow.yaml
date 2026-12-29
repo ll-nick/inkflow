@@ -141,6 +141,21 @@ commands:
             md: ["$files([\".md\"])"]
             notes: ["$files([\".md\"])"]
 
+      - name: duplicate
+        description: Copy a slide together with its files.
+        flags:
+          --name=: Name of the copy
+          --before=: Add the copy in front of this slide
+          --after=: Add the copy behind this slide
+          -d, --deck=: Path to deck.py
+          -n, --dry-run: Show what would change without writing
+          --check: Exit 1 if anything would change, without writing
+          --diff: Print the changes as a unified diff, without writing
+          --json: Print what changed as JSON
+        completion:
+          flag:
+            deck: ["$files([\".py\"])"]
+
   - name: svg
     description: Maintain slide, layout and overlay SVG files.
     commands:

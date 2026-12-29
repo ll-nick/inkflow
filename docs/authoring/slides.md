@@ -268,6 +268,7 @@ These commands do it for you, which is handy in scripts and for tools built on I
 
 ```bash
 inkflow slide add summary --svg content --after intro
+inkflow slide duplicate summary
 inkflow slide move summary --after intro
 inkflow slide remove backup-numbers
 ```
@@ -305,6 +306,32 @@ inkflow svg new slides/diagram.svg --parent content
 inkflow slide add diagram
 ```
 
+### Duplicating a slide
+
+`slide duplicate` makes a slide that you can change without touching the original.
+It copies the slide's SVG, Markdown and notes files.
+Each copy lies next to its original and is called like the new slide,
+for example `slides/summary-2.md` for `slides/summary.md`.
+`--name` sets another name than the next free number.
+Scripts should pass it, so that they know what the new slide is called.
+The copy goes right behind the original, unless you pass `--before` or `--after`.
+
+Layouts, media and CSS files stay shared.
+A layout is what `svg` gives by name or as a `Layout`.
+A `Path` counts as the slide's own drawing and is copied,
+even `svg=Path("layouts/wide.svg")`, so write `svg="wide"` for a layout.
+
+Files outside the project stay shared too, and the output names them.
+No file is ever overwritten: if one with the name of a copy exists already, the command stops.
+It also stops if two copies would get the same name,
+as with a Markdown and a notes file in the same folder.
+
+If your `deck.py` makes a slide for every file it finds in `slides/`,
+a copied file already becomes a slide there, and the new entry is one too many.
+In `EDITS` it is skipped with a warning.
+In the slide list it gives the deck two slides with the same name,
+which is an error until you delete the entry.
+
 ### Removing a slide
 
 `slide remove` only takes a slide out of the deck.
@@ -318,6 +345,10 @@ If the slides are written out in `Deck(slides=[...])`,
 one per line or all on one line,
 the commands change that list.
 An entry is moved as it is, so it can also be a call of your own helper or contain computed values.
+A duplicate repeats the code of a `Slide(...)` with the new name and paths in it.
+If a helper makes the slide, the name or a path in it is not a plain string,
+or a line gets too long with the new name,
+the duplicate is written out with the values it has at that moment, and the output says so.
 If another version of the talk uses the same list, it changes too,
 as it does when you edit the list by hand.
 Comments right above a slide belong to it: they move with the slide and are removed with it.
