@@ -224,8 +224,7 @@ and the animations take 3 and 4:
 from inkflow import Trigger, animations
 
 Slide(
-    "mixed",
-    md="bullets",  # two ::steps:: bullets → steps 1, 2
+    "mixed",  # two ::steps:: bullets in slides/mixed.md → steps 1, 2
     animations=[
         animations.FadeIn("badge-a"),  # step 3
         animations.FadeIn("badge-b", Trigger.at(5)),  # pinned to step 5

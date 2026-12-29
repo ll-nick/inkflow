@@ -21,8 +21,8 @@ from inkflow import Deck, Overlay, Slide
 Deck(
     overlays=[Overlay("footer"), Overlay("logo")],
     slides=[
-        Slide("title.svg", overlays=[]),  # a bare title, no chrome
-        Slide("content", md="intro"),  # inherits the deck's two
+        Slide("title", overlays=[]),  # a bare title, no chrome
+        Slide("intro", svg="content"),  # inherits the deck's two
     ],
 )
 ```

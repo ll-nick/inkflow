@@ -58,13 +58,14 @@ These are the speaker notes.
 They support **Markdown**, including lists and `code`.
 ```
 
-You can also pass notes directly via the `notes=` parameter on any `Slide`:
+A file `notes/<name>.md` with the slide's name works too,
+and the `notes=` parameter of `Slide` replaces it:
 
 ```python
 from inkflow import Inline, Slide
 
 Slide("diagram", notes=Inline("Walk through the diagram top to bottom."))
-Slide("results", notes="notes/results.md")
+Slide("results", notes="notes/shared.md")
 ```
 
 A bare `str` is a path to a file, `Inline(...)` is the text itself.

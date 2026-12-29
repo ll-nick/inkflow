@@ -50,9 +50,9 @@ That works however the slides are built, as long as `deck.py` has a top-level `d
   All deck logic belongs in `Edit.apply`, because it runs again on every load.
 - Inkflow owns the `EDITS` statement, the comment above it and the decorator.
   It finds them with `ast`, but reads the list from the loaded module, never from the text.
-- An edit finds its slide by `slide_name`, which has to be unique in the deck.
-  Never store an id with a suffix such as `media-2`:
-  it depends on the other slides, so it can mean a different one on the next run.
+- An edit finds its slide by its name.
+  One that several slides have is skipped, never applied to the first of them:
+  removing that one would hide the duplicate from the check of the names.
 - The decorator records skipped edits on the deck. `edits.skipped(deck)` is how `verify` learns of them.
   Edits of a slide that the list removes anyway are moot, and the next write drops them.
 - The written source is run to check that `main` applies exactly the new list.
@@ -72,7 +72,8 @@ That works however the slides are built, as long as `deck.py` has a top-level `d
 - `DeckModule.load` is the only code that runs `deck.py`, for the server and every command.
   An op takes the loaded module from `OpContext.deck_module` instead of loading it again.
 
-`outline.py` reports values as written, with `None` for inherited,
+`outline.py` reports values as written, with `None` for inherited or found by the slide's name,
+except that `md` and `notes` give the file that is used,
 and names layouts outside the project `builtin:x` or `theme:x`, never by install path.
 
 # CLI

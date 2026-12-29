@@ -1,7 +1,7 @@
 ---
 paths:
   - "src/inkflow/pipeline.py"
-  - "src/inkflow/ids.py"
+  - "src/inkflow/slides.py"
   - "src/inkflow/content.py"
   - "src/inkflow/zones.py"
   - "src/inkflow/steps.py"
@@ -28,12 +28,18 @@ The functions they delegate to take a root element and return it.
 Overlays are composed before everything in step 2,
 so slide numbers, zone content and cues reach overlay elements without extra code.
 
-## Slide ids
+## Slide names and files
 
-`slide_ids` takes every slide of the deck, never only the visible ones,
-so that hiding a slide cannot change the id another slide is linked by.
-Ids with a suffix are for display and links only.
-`slide_name` depends on nothing but the slide itself, which is why edits use it.
+Every slide has a unique name, and `slides.py` is the only place that finds files by it.
+What is written in `svg`, `md` or `notes` wins over that convention and has to exist.
+
+- `svg` has the grammar of `inkflow:parent`, so its spelling alone says whether it is a layout.
+  It never depends on which files exist in `slides/`.
+- `name_errors` takes the whole deck, hidden slides included,
+  and is reported by whoever uses the deck.
+  `Slide(...)` does not raise, so that `verify` and `deck show` can list every wrong name at once.
+- Only `svg` is required to exist by convention.
+  `verify` therefore lists unused files, the one place where a misnamed `.md` shows.
 
 ## Steps
 

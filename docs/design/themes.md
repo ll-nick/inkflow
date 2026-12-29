@@ -113,7 +113,7 @@ See [Overlays](overlays.md) for how they compose.
 ## Built-in layouts, recolored
 
 A theme needs no layout files of its own.
-Bare layout names in `Slide(...)` resolve through the project, then the theme,
+Bare layout names in `Slide(svg=...)` resolve through the project, then the theme,
 then the built-in layouts,
 and the built-ins take your palette automatically
 because they paint through the `inkflow-fill-*` token classes.

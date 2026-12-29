@@ -7,7 +7,7 @@ Transition types live in the `inkflow.transitions` namespace. Each takes the sha
 ```python
 from inkflow import transitions, Direction
 
-Slide("01.svg", transition=transitions.Push(direction=Direction.RIGHT))
+Slide("diagram", transition=transitions.Push(direction=Direction.RIGHT))
 ```
 
 ::: inkflow.transitions

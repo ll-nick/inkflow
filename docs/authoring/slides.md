@@ -3,7 +3,7 @@
 Every slide is one SVG file.
 You draw it in your editor and inkflow serves it as-is.
 
-`Slide` is how `deck.py` refers to that file.
+`Slide` is how `deck.py` refers to that file, by the slide's name.
 It also carries everything inkflow adds on top:
 content injected into zones,
 animations on individual elements,
@@ -23,13 +23,49 @@ def main() -> Deck:
     )
 ```
 
-A bare name like `"title"` is looked up in `slides/` first, as `slides/title.svg`.
-If it is not there, inkflow searches the layouts
-(see [Layouts](../design/layouts.md#finding-a-layout-by-name)).
-You can also write a full path, or point anywhere else.
-
 That is a complete slide.
-The SVG is loaded, stripped of editor metadata, and served.
+`slides/title.svg` is loaded, stripped of editor metadata, and served.
+
+## Names and files
+
+Every slide has a name, and its files are found by it.
+Each field can be set to something else:
+
+| Field | Default | Can be set to |
+|---|---|---|
+| `svg` | `slides/<name>.svg`, which has to exist | a [layout](../design/layouts.md#finding-a-layout-by-name) or a path |
+| `md` | `slides/<name>.md`, if it exists | a path or `Inline(...)` |
+| `notes` | `notes/<name>.md`, if it exists | a path or `Inline(...)` |
+
+```python
+Slide("title")  # everything found by the name
+Slide("agenda", svg="content")  # the layout "content", filled with slides/agenda.md
+Slide("results", svg="figures/plot.svg", md="text/results.md")
+Slide("welcome", svg="center", md=Inline("# Hi"))
+```
+
+**In `svg`, a path always contains a slash.**
+`"content"` is a layout, and so is `"title.svg"`.
+Write `"slides/title.svg"` for a drawing that another slide uses too,
+or `"./title.svg"` for a file next to `deck.py`.
+
+Paths are relative to `deck.py`.
+A path you write has to exist, and it wins over the file with the slide's name.
+`Inline("")` ignores that file without a replacement.
+
+A name is unique in the deck, hidden slides included.
+It cannot contain `/`, `\` or `:`, or end in `.svg` or `.md`.
+Anything else is allowed, such as spaces.
+
+If your files are organized differently, a small helper saves the typing:
+
+```python
+def figure(name: str) -> Slide:
+    return Slide(name, svg=f"figures/{name}.svg")
+```
+
+A Markdown or notes file with a typo in its name is not an error, because both are optional.
+[`inkflow verify`](inkscape.md#checking-a-deck-verify) lists the files that no slide uses.
 
 ## Element IDs
 
@@ -99,10 +135,10 @@ A zone the slide never fills is removed from the output rather than left empty.
 ### Filling zones from Markdown
 
 When most of a slide is text, writing it in a `.md` file beats filling zones by hand.
-Point `md=` at one and inkflow routes its sections into the slide's zones:
+Give the file the slide's name and inkflow routes its sections into the slide's zones:
 
 ```python
-Slide("content", md="intro")
+Slide("intro", svg="content")  # filled with slides/intro.md
 ```
 
 That is the subject of its own page: [Markdown content](markdown.md).
@@ -116,8 +152,8 @@ pass `Image` or `Video` through `zones`:
 from inkflow import Image, MediaFit, Slide
 
 Slide(
-    "media-right",
-    md="feature",
+    "feature",
+    svg="media-right",
     zones={"media": Image("assets/screenshot.png", fit=MediaFit.COVER)},
 )
 ```
@@ -134,8 +170,8 @@ The [manifest reference](../reference/manifest.md#inkflow.manifest.Image) lists 
 from inkflow import Slide, Video
 
 Slide(
-    "media-right",
-    md="demo",
+    "demo",
+    svg="media-right",
     zones={"media": Video("assets/demo.mp4", autoplay=True, loop=True)},
 )
 ```
@@ -152,7 +188,8 @@ add a `PlayVideo` cue targeting the video's zone key:
 from inkflow import Slide, Video, animations
 
 Slide(
-    "media-right",
+    "demo",
+    svg="media-right",
     zones={"media": Video("assets/demo.mp4")},
     animations=[animations.PlayVideo("media")],  # plays on the next click
 )
@@ -215,12 +252,12 @@ a bare `str` is a path, `Inline(...)` is the content itself.
 `visible=False` drops a slide from the presentation without deleting it:
 
 ```python
-Slide("backup-numbers", md="numbers", visible=False)
+Slide("backup-numbers", visible=False)
 ```
 
 Useful for backup slides and for cutting a section down to time.
 [`inkflow verify`](inkscape.md#checking-a-deck-verify) skips hidden slides
-unless you pass `--all`, except when it looks for duplicate ids or checks `EDITS`.
+unless you pass `--all`, except when it checks names or `EDITS`.
 
 ## Moving and removing slides with commands
 
@@ -232,13 +269,7 @@ inkflow slide move summary --after intro
 inkflow slide remove backup-numbers
 ```
 
-Slides are named by their id, which `inkflow deck show` lists.
-Without an `id`, that is the name of the slide's Markdown or SVG file.
-If several slides share it, such as two on the same layout, give them an `id` first:
-
-```python
-Slide("media-right", id="demo-video", zones={"media": Video("assets/demo.mp4")})
-```
+`inkflow deck show` lists the names of the slides.
 
 Add `--diff` to see the change without writing it.
 The commands run the changed `deck.py` to check the result, also with `--diff`.

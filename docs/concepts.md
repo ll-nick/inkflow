@@ -12,7 +12,7 @@ Slides built on a [layout](#the-layout-system) add one attribute, `inkflow:paren
 
 **Your deck:** `deck.py`, a plain Python file.
 It says which slides to show, in what order, and which elements to animate.
-It references SVGs by path and elements by ID.
+Each slide has a name, by which its files are found, and elements are referenced by ID.
 The SVG files themselves are not modified.
 
 Inkflow reads both at serve time and connects them in memory.
@@ -32,7 +32,7 @@ def main() -> Deck:
     return Deck(
         slides=[
             Slide(
-                "title.svg",
+                "title",
                 animations=[
                     animations.FadeIn("headline"),
                     animations.FadeIn("subtitle"),
@@ -42,7 +42,8 @@ def main() -> Deck:
     )
 ```
 
-The above example is a single slide with two animated elements: `headline` and `subtitle`.
+The above example is a single slide called `title`, drawn in `slides/title.svg`,
+with two animated elements: `headline` and `subtitle`.
 
 !!! warning "Decks are executable code"
     A `deck.py` is a Python program that Inkflow imports and runs. Serving,
@@ -59,7 +60,7 @@ See [Steps](authoring/steps.md).
 
 ## Zones and Markdown
 
-`Slide.src` always points at an SVG file.
+Every slide is built on an SVG file.
 The simplest slide is just that SVG: you draw everything in your editor, and
 Inkflow serves it as-is.
 
@@ -74,7 +75,7 @@ that specify the content for each zone:
 
 ```python
 Slide(
-    "content.svg",
+    "welcome",
     zones={
         "title": TextBox("Hello world"),
         "content": Image("assets/photo.jpg"),
@@ -82,13 +83,13 @@ Slide(
 )
 ```
 
-One shortcut for slides with mostly `TextBox` content is to use the `md=` parameter on `Slide`:
+For slides that are mostly text, write a Markdown file with the slide's name instead:
 
 ```python
-Slide("content", md="intro")
+Slide("intro", svg="content")
 ```
 
-This uses `slides/intro.md` to fill the zones defined in a slide or layout (see below) called `content.svg`.
+This fills the zones of the layout (see below) called `content` with `slides/intro.md`.
 See [Markdown content](authoring/markdown.md) for what these files can contain and how they map to zones.
 
 ## The layout system
@@ -122,7 +123,7 @@ They live in `overlays/`, are listed on the deck, and composite above the finish
 ```python
 Deck(
     overlays=[Overlay("footer"), Overlay("logo")],
-    slides=[Slide("title.svg", overlays=[]), Slide("content", md="intro.md")],
+    slides=[Slide("title", overlays=[]), Slide("intro", svg="content")],
 )
 ```
 

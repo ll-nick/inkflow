@@ -144,6 +144,8 @@ A prefix skips the search:
 | `"builtin:content"` | The built-in layout |
 | `"./relative/path.svg"` | Relative to the current SVG file |
 
+`svg=` on a slide has the same grammar, with paths relative to `deck.py`.
+
 To see what is available in your project right now:
 
 ```bash
@@ -174,8 +176,8 @@ Two more exist as building blocks: `base` is the parentless background,
 and `numbered` adds the slide-number zones.
 
 ```python
-Slide("cover", md="title")
-Slide("two-cols", md="compare")
+Slide("title", svg="cover")
+Slide("compare", svg="two-cols")
 ```
 
 The [built-in theme page](../built-in-theme/index.md) has a live showcase of all of them.
@@ -199,7 +201,7 @@ Omit `--parent` for a blank slide with no parent.
 Then add it to `deck.py`:
 
 ```python
-Slide("slides/new.svg")
+Slide("new")
 ```
 
 To rewire or detach an existing slide:
@@ -215,7 +217,7 @@ inkflow parent strip slides/new.svg
 2. Point `inkflow:parent` at a base layout, or leave it off for a standalone one.
 3. Add `zone-*` shapes where content belongs.
 4. Set `inkflow:default-zone` unless the layout has a `zone-content`.
-5. Reference it by name: `Slide("my-layout", md="custom")`.
+5. Reference it by name: `Slide("custom", svg="my-layout")`.
 
 A narrower content column:
 
@@ -266,7 +268,7 @@ To drop an inherited element from a single slide, style it away.
 The CSS is already scoped to that slide:
 
 ```python
-Slide("content", extra_style=Inline("#logo { display: none }"))
+Slide("intro", svg="content", extra_style=Inline("#logo { display: none }"))
 ```
 
 ## Layouts within a theme
