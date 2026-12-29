@@ -5,7 +5,8 @@ import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import TypeAlias, TypedDict, cast
-from xml.sax.saxutils import escape
+from urllib.parse import unquote
+from xml.sax.saxutils import escape, quoteattr
 
 from latex2mathml.converter import convert as _latex_to_mathml
 from lxml import etree
@@ -188,8 +189,10 @@ def _render_link_open(
     token = cast(Token, cast(list[object], tokens)[idx])
     href = str(token.attrGet("href") or "")
     if href.startswith("slide:"):
-        slide_id = href[len("slide:") :]
-        return f'<a data-inkflow-slide="{slide_id}" title="Go to slide: {slide_id}">'
+        # The parser percent-encodes the target like a URL.
+        name = unquote(href.removeprefix("slide:"))
+        title = f"Go to slide: {name}"
+        return f"<a data-inkflow-slide={quoteattr(name)} title={quoteattr(title)}>"
     return cast(RendererHTML, renderer).renderToken(
         cast(Sequence[Token], tokens),
         idx,

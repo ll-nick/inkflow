@@ -19,15 +19,16 @@ _DECK = """\
 from inkflow import Deck, Inline, Slide, transitions
 
 STEPS = "\\n\\n::step::\\nFirst reveal.\\n\\n::step::\\nSecond reveal.\\n"
+LINK = "\\n\\n[Back](<slide:first one>)"
 
 
 def main() -> Deck:
     return Deck(
         transition=transitions.Crossfade(duration=0.5),
         slides=[
-            Slide("one", svg="content", md=Inline("# One" + STEPS)),
+            Slide("first one", svg="content", md=Inline("# One" + STEPS)),
             Slide("two", svg="content", md=Inline("# Two" + STEPS)),
-            Slide("three", svg="content", md=Inline("# Three" + STEPS)),
+            Slide("three", svg="content", md=Inline("# Three" + LINK + STEPS)),
         ],
     )
 """
@@ -102,6 +103,16 @@ def test_a_deep_link_moves_the_other_window(
         first.wait_for(Position(3, 1))
         assert newcomer.position == Position(3, 1)
         _assert_same_stage(first, newcomer)
+
+
+def test_a_link_leads_to_the_slide_with_that_name(
+    first: Presenter, second: Presenter
+) -> None:
+    first.jump(Position(3, 1))
+    first.click("#stage a")
+    assert first.position == Position(1, 0)
+    second.wait_for(Position(1, 0))
+    _assert_same_stage(second, first)
 
 
 def test_a_rebuild_keeps_the_position(deck_path: Path, first: Presenter) -> None:

@@ -91,6 +91,13 @@ class Presenter:
         self.tab.call("Input.dispatchKeyEvent", {"type": "rawKeyDown", **event})
         self.tab.call("Input.dispatchKeyEvent", {"type": "keyUp", **event})
 
+    def click(self, selector: str) -> None:
+        self.tab.evaluate(
+            f"document.querySelector({json.dumps(selector)}).dispatchEvent("
+            + "new MouseEvent('click', {bubbles: true, cancelable: true}))"
+        )
+        self.settle()
+
     def jump(self, position: Position) -> None:
         """Change the URL's fragment in place, like following a link to a slide."""
         self.tab.evaluate(f"location.hash = {json.dumps(position.fragment)}")
