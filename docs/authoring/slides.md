@@ -48,7 +48,7 @@ Slide("results", svg=Path("figures/plot.svg"), md=Path("text/results.md"))
 Slide("welcome", svg="center", md="# Hi")
 ```
 
-**A file is always a `Path`**, relative to `deck.py` and with its extension.
+**In these fields a file is always a `Path`**, relative to `deck.py` and with its extension.
 A string is never a path: in `svg` it is the name of a layout,
 in `md` and `notes` it is the text itself.
 

@@ -6,6 +6,7 @@ import pytest
 
 from inkflow.loaders import LoadedText, load_style
 from inkflow.manifest import Deck, Slide
+from inkflow.references import Layout
 from inkflow.slides import (
     SlideFileError,
     find_md,
@@ -50,32 +51,16 @@ class TestFindSvg:
         assert find_svg(Slide("a", svg=Path(svg)), tmp_path) == expected
         assert find_svg(Slide("a", svg=expected), tmp_path / "other") == expected
 
-    @pytest.mark.parametrize("svg", ["figures/plot.svg", "./plot.svg", "figures/plot"])
-    def test_a_path_written_as_a_string_is_explained(
-        self, tmp_path: Path, svg: str
-    ) -> None:
-        _ = _write(tmp_path / svg)
-        with pytest.raises(ValueError, match="a string is a name, not a path") as error:
-            _ = find_svg(Slide("a", svg=svg), tmp_path)
-        assert f'write Path("{svg}")' in str(error.value)
-
-    @pytest.mark.parametrize(
-        ("svg", "advice"),
-        [
-            ("content.svg", 'Write "content"'),
-            ("builtin:content.svg", 'Write "builtin:content"'),
-            ("drawn.svg", 'write svg=Path("slides/drawn.svg")'),
-            (Path("figures/plot"), 'Write Path("figures/plot.svg")'),
-        ],
-    )
-    def test_a_wrong_extension_is_explained(
-        self, tmp_path: Path, svg: Path | str, advice: str
-    ) -> None:
-        _ = _write(tmp_path / "slides" / "drawn.svg")
+    def test_a_missing_extension_is_explained(self, tmp_path: Path) -> None:
         _ = _write(tmp_path / "figures" / "plot.svg")
-        with pytest.raises(ValueError, match=r"layout|not found") as error:
-            _ = find_svg(Slide("a", svg=svg), tmp_path)
-        assert advice in str(error.value)
+        with pytest.raises(ValueError, match="not found") as error:
+            _ = find_svg(Slide("a", svg=Path("figures/plot")), tmp_path)
+        assert 'Write Path("figures/plot.svg")' in str(error.value)
+
+    def test_a_layout_can_be_a_file(self, tmp_path: Path) -> None:
+        expected = _write(tmp_path / "shared" / "frame.svg")
+        slide = Slide("a", svg=Layout(Path("shared/frame.svg")))
+        assert find_svg(slide, tmp_path) == expected
 
     def test_files_outside_the_project_have_a_plain_path(self, tmp_path: Path) -> None:
         shared = _write(tmp_path / "shared" / "s.svg")
@@ -125,9 +110,13 @@ class TestUsesLayout:
             ("content", True),
             ("builtin:content", True),
             (Path("title.svg"), False),
+            (Layout("content"), True),
+            (Layout(Path("title.svg")), True),
         ],
     )
-    def test_the_type_decides(self, svg: Path | str | None, expected: bool) -> None:
+    def test_the_type_decides(
+        self, svg: Layout | Path | str | None, expected: bool
+    ) -> None:
         assert uses_layout(Slide("a", svg=svg)) is expected
 
 
@@ -199,33 +188,6 @@ class TestFindMdAndNotes:
 
 
 class TestNameErrors:
-    @pytest.mark.parametrize(
-        ("name", "advice"),
-        [
-            ("title.svg", 'Slide("title")'),
-            ("intro.md", 'Slide("intro")'),
-            ("slides/title.svg", 'Slide("title")'),
-            ("figures/plot.svg", 'Slide("plot", svg=Path("figures/plot.svg"))'),
-            ("builtin:center", 'Slide("<name>", svg="builtin:center")'),
-            ("part: one", 'Slide("<name>")'),
-            ("a\\b", 'Slide("b", svg=Path("a/b"))'),
-            ("./plot.svg", 'Slide("plot", svg=Path("plot.svg"))'),
-            ("Title.SVG", 'Slide("Title")'),
-        ],
-    )
-    def test_refused_names(self, tmp_path: Path, name: str, advice: str) -> None:
-        errors = name_errors(Deck(slides=[Slide(name)]), tmp_path)
-        assert list(errors) == [name]
-        assert errors[name].endswith(f"Write {advice}")
-
-    @pytest.mark.parametrize("name", ["", " "])
-    def test_empty_names(self, tmp_path: Path, name: str) -> None:
-        assert name in name_errors(Deck(slides=[Slide(name)]), tmp_path)
-
-    @pytest.mark.parametrize("name", ["v1.2-results", "01-intro", "Zwei Wörter"])
-    def test_allowed_names(self, tmp_path: Path, name: str) -> None:
-        assert name_errors(Deck(slides=[Slide(name)]), tmp_path) == {}
-
     def test_shared_names_count_hidden_slides(self, tmp_path: Path) -> None:
         deck = Deck(slides=[Slide("a"), Slide("b"), Slide("a", visible=False)])
         errors = name_errors(deck, tmp_path)

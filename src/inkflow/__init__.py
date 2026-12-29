@@ -23,7 +23,7 @@ from inkflow.manifest import (
     Video,
     ZoneContent,
 )
-from inkflow.overlay import Overlay
+from inkflow.references import Layout, Overlay
 from inkflow.themes import Palette, Theme, Typography
 from inkflow.transitions import Transition
 
@@ -38,6 +38,7 @@ __all__ = [
     "Easing",
     "FrameTarget",
     "Image",
+    "Layout",
     "Media",
     "MediaAlign",
     "MediaFit",

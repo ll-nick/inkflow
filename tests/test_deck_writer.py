@@ -69,13 +69,13 @@ class TestLayout:
     def test_a_single_item_is_split_inside_its_bracket(self) -> None:
         cue = animations.SlideIn("box", direction=Direction.DOWN, distance=300)
 
-        assert _source(Deck(slides=[Slide("diagram.svg", animations=[cue])])) == (
+        assert _source(Deck(slides=[Slide("diagram", animations=[cue])])) == (
             textwrap.dedent(
                 """\
                 return Deck(
                     slides=[
                         Slide(
-                            "diagram.svg",
+                            "diagram",
                             animations=[
                                 animations.SlideIn("box", direction=Direction.DOWN, distance=300)
                             ],

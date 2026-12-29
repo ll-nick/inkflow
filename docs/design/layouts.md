@@ -142,6 +142,7 @@ A prefix skips the search:
 | `"local:content"` | `{project}/layouts/content.svg` |
 | `"theme:content"` | `{theme}/layouts/content.svg` |
 | `"builtin:content"` | The built-in layout |
+| `"local:drafts/content"` | `{project}/layouts/drafts/content.svg`, only with a prefix |
 | `"./relative/path.svg"` | Relative to the current SVG file |
 
 `svg=` on a slide takes the same names, with or without a prefix.

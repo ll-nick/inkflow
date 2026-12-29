@@ -103,12 +103,12 @@ Speaker notes for each slide live in `notes/`, again under the slide's name, and
 
 - Edit the text in `slides/title.svg` (open it in Inkscape) and the Markdown in
   `slides/guide.md` / `slides/diagram.md`.
-- Fill a layout zone from `deck.py` with a `TextBox` instead of Markdown:
+- Fill a layout zone from `deck.py` instead of a Markdown file:
 
   ```python
-  from inkflow import Slide, TextBox
+  from inkflow import Slide
 
-  Slide("welcome", svg="content", zones={"title": TextBox("My Talk")})
+  Slide("welcome", svg="content", zones={"title": "My Talk"})
   ```
 
 - Draw your own shape in any slide SVG and give it an ID (in Inkscape, select it and

@@ -9,7 +9,7 @@ project-local SVG. That is the point: chrome now attaches to a deck that would
 otherwise be pure Markdown, without a wrapper layout per layout.
 """
 
-from inkflow import Deck, Overlay, Slide, animations, transitions
+from inkflow import Deck, Slide, animations, transitions
 
 DECK_CHROME = """
 Both overlays apply. The footer brings the accent rule with it, inherited from
@@ -22,7 +22,7 @@ slide number is untouched: it belongs to `numbered`, not to the chrome.
 """
 
 OVERRIDE = """
-`overlays=[Overlay("logo")]` *replaces* the deck list rather than adding to it,
+`overlays=["logo"]` *replaces* the deck list rather than adding to it,
 so the logo is here and the footer is not.
 """
 
@@ -55,7 +55,7 @@ def main() -> Deck:
     return Deck(
         # footer names brand as its parent, so the accent rule arrives through the
         # overlay's own chain instead of being copied into every overlay.
-        overlays=[Overlay("footer"), Overlay("logo")],
+        overlays=["footer", "logo"],
         slides=[
             _slide("deck-chrome", "Deck-level chrome", DECK_CHROME),
             _slide("opt-out", "Per-slide opt-out", OPT_OUT, overlays=[]),
@@ -63,7 +63,7 @@ def main() -> Deck:
                 "override",
                 "Per-slide override",
                 OVERRIDE,
-                overlays=[Overlay("logo")],
+                overlays=["logo"],
             ),
             # Not via _slide(): this one fills a third zone that the overlay
             # declares, rather than the layout.

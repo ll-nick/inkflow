@@ -10,7 +10,7 @@ from inkflow import sync as preview_sync
 from inkflow.clean import clean_inkscape_tree, serialize_cleaned
 from inkflow.enums import ColorMode
 from inkflow.label2id import promote_labels_to_ids
-from inkflow.layout import AssetKind, has_preview_layers, with_preview_layers
+from inkflow.layout import has_preview_layers, with_preview_layers
 from inkflow.logging import logger
 from inkflow.ops.changeset import ChangeSet, OpError, read_svg
 from inkflow.ops.parent import preview_context, resolve_parent_file, with_parent
@@ -21,7 +21,7 @@ from inkflow.ops.registry import (
     register,
     register_group,
 )
-from inkflow.slides import SLIDES_FOLDER, name_problem
+from inkflow.references import SLIDES_FOLDER, AssetKind, name_problem
 from inkflow.svgio import SvgElement, parse_svg, svg_matches_file
 
 __all__ = [
@@ -306,7 +306,7 @@ def _deck_line(label: str) -> str:
     if folder == AssetKind.LAYOUT:
         return f'Slide("<name>", svg="{path.stem}")'
     if folder == AssetKind.OVERLAY:
-        return f'Overlay("{path.stem}")'
+        return f'overlays=["{path.stem}"]'
     return f'Slide("{name}", svg=Path("{label}"))'
 
 

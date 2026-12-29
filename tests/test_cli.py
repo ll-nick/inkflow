@@ -461,6 +461,24 @@ class TestVerify:
         assert result.exit_code == 1
 
     @pytest.mark.usefixtures("project")
+    @pytest.mark.parametrize("command", ["verify", "build", "deck show", "svg sync"])
+    def test_a_mistake_in_deck_py_is_one_line(
+        self, runner: CliRunner, command: str
+    ) -> None:
+        Path("deck.py").write_text(
+            "from inkflow import Deck, Slide\n"
+            + "def main():\n"
+            + "    return Deck(slides=[Slide('title.svg')])\n",
+            encoding="utf-8",
+        )
+        result = runner.invoke(main, command.split())
+        assert result.exit_code == 1
+        assert result.output == (
+            "Error: deck.py:3: slide name 'title.svg' cannot have a file extension. "
+            + 'Write Slide("title")\n'
+        )
+
+    @pytest.mark.usefixtures("project")
     def test_every_slide_without_its_svg_is_listed(self, runner: CliRunner) -> None:
         Path("deck.py").write_text(
             "from inkflow import Deck, Slide\n"

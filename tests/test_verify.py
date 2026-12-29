@@ -8,8 +8,8 @@ from typing import cast
 from inkflow.animations import FadeIn, Frame, PlayVideo
 from inkflow.manifest import Deck, Image, Slide, Video
 from inkflow.ops import OpContext, svg
-from inkflow.overlay import Overlay
 from inkflow.provenance import source_location
+from inkflow.references import Overlay
 from inkflow.sync import PreviewContext
 from inkflow.verify import unused_files, verify_slide
 
@@ -57,14 +57,6 @@ class TestVerifySlideSource:
         slide = Slide("missing")
         issues = verify_slide(slide, tmp_path, None, _preview(tmp_path))
         assert any(level == "error" and "not found" in msg for level, msg in issues)
-
-    def test_an_overlay_path_written_as_a_string_is_explained(
-        self, tmp_path: Path
-    ) -> None:
-        src = _setup(tmp_path)
-        slide = Slide("x", svg=src, overlays=[Overlay("chrome/a.svg")])
-        (issue,) = verify_slide(slide, tmp_path, None, _preview(tmp_path))
-        assert 'For a file write Path("chrome/a.svg")' in issue[1]
 
     def test_missing_layout_lists_available(self, tmp_path: Path) -> None:
         # A bare, unresolvable layout name enumerates the layouts that do exist

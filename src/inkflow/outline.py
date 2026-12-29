@@ -23,18 +23,17 @@ from inkflow.enums import FrameTarget
 from inkflow.layout import (
     SLIDE_NUMBER_ZONE_IDS,
     discover_layouts,
-    reference_text,
     resolve_chain,
     resolve_default_zone,
 )
 from inkflow.manifest import Content, Deck, Slide
-from inkflow.overlay import Overlay
 from inkflow.pipeline import (
     SlideSvg,
     infer_slide_title,
     resolve_overlay_chains,
 )
 from inkflow.provenance import SourceLocation, source_location
+from inkflow.references import Overlay, reference_text
 from inkflow.slides import (
     SlideFileError,
     find_md,
@@ -363,8 +362,10 @@ def _zone_names(zone_ids: Iterable[str]) -> list[str]:
     )
 
 
-def _overlay_srcs(overlays: Sequence[Overlay] | None) -> list[str] | None:
-    return None if overlays is None else [reference_text(o.src) for o in overlays]
+def _overlay_srcs(
+    overlays: Sequence[Overlay | Path | str] | None,
+) -> list[str] | None:
+    return None if overlays is None else [reference_text(o) for o in overlays]
 
 
 def _value_outline(value: Transition | None) -> ValueOutline | None:

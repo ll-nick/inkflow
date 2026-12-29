@@ -18,6 +18,7 @@ from inkflow.layout import (
 from inkflow.manifest import Deck, Media, Slide, Video
 from inkflow.pipeline import resolve_overlay_chains
 from inkflow.provenance import written_at
+from inkflow.references import as_overlays, reference_text
 from inkflow.slides import (
     NOTES_FOLDER,
     SLIDES_FOLDER,
@@ -226,14 +227,16 @@ def _check_layout_content(
     slide: Slide, project_dir: Path, layout_zones: set[str]
 ) -> list[Issue]:
     """A layout that stays empty is usually a misnamed Markdown file."""
-    if not uses_layout(slide) or slide.md is not None or slide.zones:
+    if slide.svg is None or not uses_layout(slide):
+        return []
+    if slide.md is not None or slide.zones:
         return []
     if not layout_zones - SLIDE_NUMBER_ZONE_IDS:
         return []
     if find_md(slide, project_dir) is not None:
         return []
     message = (
-        f"layout {slide.svg!r} gets no content: "
+        f"layout {reference_text(slide.svg)!r} gets no content: "
         + f"no zones are set and there is no {SLIDES_FOLDER}/{slide.name}.md"
     )
     return [("warn", message)]
@@ -317,7 +320,7 @@ def verify_slide(
     overlays = (
         slide_overlays(slide, preview.deck)
         if preview.deck is not None
-        else slide.overlays or []
+        else as_overlays(slide.overlays or [])
     )
     try:
         root = clean_inkscape_tree(src)

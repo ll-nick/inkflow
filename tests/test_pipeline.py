@@ -30,7 +30,6 @@ from inkflow.manifest import (
     Slide,
     Video,
 )
-from inkflow.overlay import Overlay
 from inkflow.pipeline import _add_layout_classes as _add_layout_classes_el
 from inkflow.pipeline import (
     _resolve_run_offsets,
@@ -39,6 +38,7 @@ from inkflow.pipeline import (
     resolve_transitions,
 )
 from inkflow.pipeline import annotate_svg as _annotate_svg_el
+from inkflow.references import Overlay
 from inkflow.svgio import parse_svg, serialize_svg
 from inkflow.themes import Theme
 from inkflow.transitions import Crossfade, Cut, Morph
@@ -672,15 +672,15 @@ class TestSlideNames:
         results = process_deck(deck, tmp_path, tmp_path / "deck.py")
         assert results[0]["name"] == "plain"
 
-    def test_process_deck_lists_all_wrong_names_on_one_line(
+    def test_process_deck_lists_all_shared_names_on_one_line(
         self, tmp_path: Path
     ) -> None:
         deck = Deck(
-            slides=[Slide("one"), Slide("one", visible=False), Slide("two.svg")]
+            slides=[Slide("one"), Slide("one", visible=False), *[Slide("two")] * 2]
         )
         with pytest.raises(ValueError, match="2 slides are called 'one'") as error:
             process_deck(deck, tmp_path, tmp_path / "deck.py")
-        assert "'two.svg'" in str(error.value)
+        assert "'two'" in str(error.value)
         assert "\n" not in str(error.value)
 
     def test_hidden_slides_do_not_count_in_slide_numbers(self, tmp_path: Path) -> None:

@@ -4,7 +4,7 @@ The deck DSL you use in `deck.py`. Everything here is imported from the top-leve
 `inkflow` package:
 
 ```python
-from inkflow import Deck, Slide, Image, Video, TextBox, Overlay, Align, VAlign
+from inkflow import Deck, Slide, Image, Video, TextBox, Layout, Overlay, Align, VAlign
 ```
 
 Refer to the [Enums](enums.md) reference page for the shared value types used across this section.
@@ -15,7 +15,9 @@ see the [Animations](animations.md) and [Transitions](transitions.md) reference 
 
 ::: inkflow.manifest.Slide
 
-::: inkflow.overlay.Overlay
+::: inkflow.references.Layout
+
+::: inkflow.references.Overlay
 
 ::: inkflow.manifest.Image
 

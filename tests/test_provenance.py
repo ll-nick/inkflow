@@ -11,9 +11,9 @@ from typing import cast
 from inkflow import Slide, transitions
 from inkflow.animations import Enter, FadeIn
 from inkflow.manifest import Deck, Image, TextBox
-from inkflow.overlay import Overlay
 from inkflow.pipeline import _serialize_transition, _set_fields
 from inkflow.provenance import SourceLocation, _decoded_positions, source_location
+from inkflow.references import Overlay
 
 
 def _run_deck_source(source: str, path: Path) -> dict[str, object]:
@@ -92,7 +92,7 @@ class TestCallSite:
             """\
             from inkflow import Image, Slide, TextBox, transitions
             from inkflow.animations import FadeIn
-            from inkflow.overlay import Overlay
+            from inkflow.references import Overlay
 
             SLIDE = Slide(
                 "content",

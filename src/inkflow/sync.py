@@ -22,20 +22,23 @@ from typing import TYPE_CHECKING, NamedTuple
 
 from inkflow import colors, loaders
 from inkflow.layout import (
-    AssetKind,
     PreviewLayer,
     PreviewLayers,
     chain_layers,
-    names_layout,
-    reference_text,
     resolve_chain,
     resolve_parent_path,
 )
 from inkflow.logging import logger
 from inkflow.manifest import Deck, Slide
 from inkflow.ns import INKFLOW_PREVIEW, INKFLOW_PREVIEW_OVERLAYS
-from inkflow.overlay import Overlay
 from inkflow.pipeline import resolve_overlay_chains
+from inkflow.references import (
+    AssetKind,
+    Overlay,
+    as_overlays,
+    from_attribute,
+    reference_text,
+)
 from inkflow.slides import find_svg
 from inkflow.svgio import SvgElement, parse_svg_file
 
@@ -81,7 +84,9 @@ class PreviewContext:
 
 def slide_overlays(slide: Slide, deck_obj: Deck) -> Sequence[Overlay]:
     """The overlays one slide ends up with: its own, else the deck's."""
-    return slide.overlays if slide.overlays is not None else deck_obj.effective_overlays
+    if slide.overlays is not None:
+        return as_overlays(slide.overlays)
+    return deck_obj.effective_overlays
 
 
 def _svg_files(slide: Slide, project_dir: Path, theme: Theme | None) -> list[Path]:
@@ -131,7 +136,8 @@ def overlay_files(
         return frozenset(files)
 
     declared = [*deck_obj.effective_overlays]
-    declared += [o for slide in deck_obj.slides for o in (slide.overlays or [])]
+    for slide in deck_obj.slides:
+        declared += as_overlays(slide.overlays or [])
     for chain in resolve_overlay_chains(declared, project_dir, theme):
         files.update(p.resolve() for p in chain)
     return frozenset(files)
@@ -198,7 +204,7 @@ def _overlay_layers(
     if not overlays:
         return []
     chains = resolve_overlay_chains(overlays, ctx.project_dir, ctx.theme, base_dir)
-    refs = attribute or [reference_text(overlay.src) for overlay in overlays]
+    refs = attribute or [reference_text(overlay) for overlay in overlays]
     return [
         [*chain_layers(chain[-1], chain[:-1]), PreviewLayer(chain[-1], ref)]
         for ref, chain in zip(refs, chains, strict=True)
@@ -209,14 +215,6 @@ def _attribute_overlays(root: SvgElement) -> list[str] | None:
     """Rule 1: the ``inkflow:preview-overlays`` attribute, or None when absent."""
     declared = root.get(INKFLOW_PREVIEW_OVERLAYS)
     return declared.split() if declared is not None else None
-
-
-def _overlay_from_attribute(reference: str) -> Overlay:
-    """An SVG attribute has only strings, in which a path is told by its slash."""
-    if names_layout(reference):
-        return Overlay(reference.removesuffix(".svg"))
-    path = Path(reference)
-    return Overlay(path if path.suffix else path.with_suffix(".svg"))
 
 
 def _unanimous_overlays(
@@ -253,7 +251,7 @@ def resolve_overlay_preview(
     """
     declared = _attribute_overlays(root if root is not None else parse_svg_file(path))
     if declared is not None:
-        overlays = [_overlay_from_attribute(reference) for reference in declared]
+        overlays = [from_attribute(text, Overlay) for text in declared]
         layers = _overlay_layers(overlays, path.parent, ctx, declared)
         return layers, PreviewRule.ATTRIBUTE
     if ctx.deck is None or ctx.project_dir is None:

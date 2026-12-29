@@ -70,14 +70,13 @@ Video is simply not something an SVG file contains.
 For both cases, Inkflow lets you mark an area in the SVG as a zone
 by giving it an ID like `zone-title` or `zone-content`.
 Inkflow replaces that element with your content at build time.
-You fill zones from `deck.py` using `TextBox`, `Image`, or `Video` objects
-that specify the content for each zone:
+You fill zones from `deck.py` with text, `Image`, or `Video`:
 
 ```python
 Slide(
     "welcome",
     zones={
-        "title": TextBox("Hello world"),
+        "title": "Hello world",
         "content": Image("assets/photo.jpg"),
     },
 )
@@ -122,7 +121,7 @@ They live in `overlays/`, are listed on the deck, and composite above the finish
 
 ```python
 Deck(
-    overlays=[Overlay("footer"), Overlay("logo")],
+    overlays=["footer", "logo"],
     slides=[Slide("title", overlays=[]), Slide("intro", svg="content")],
 )
 ```

@@ -101,7 +101,7 @@ with `Deck(overlays=[])` or `Slide(overlays=[])` opting back out:
 
 ```python
 class Corporate(Theme):
-    overlays = [Overlay("theme:brand")]
+    overlays = ["theme:brand"]
 ```
 
 See [Overlays](overlays.md) for how they compose.

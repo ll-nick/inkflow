@@ -9,7 +9,7 @@ from inkflow import sync
 from inkflow.layout import PreviewLayer
 from inkflow.manifest import Deck, Slide
 from inkflow.ops import OpContext, svg
-from inkflow.overlay import Overlay
+from inkflow.references import Overlay
 from inkflow.sync import PreviewRule
 
 _PLAIN_SVG = textwrap.dedent("""\

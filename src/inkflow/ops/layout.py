@@ -9,9 +9,10 @@ from rich.console import Group, RenderableType
 from rich.table import Table
 from rich.text import Text
 
-from inkflow.layout import AssetKind, discover_assets, layout_zones, resolve_chain
+from inkflow.layout import discover_assets, layout_zones, resolve_chain
 from inkflow.ops.changeset import OpError
 from inkflow.ops.registry import DeckUse, OpContext, register, register_group
+from inkflow.references import AssetKind
 from inkflow.themes import Theme
 
 __all__ = ["GROUP", "AssetEntry", "LayoutList", "LayoutListRequest", "list_assets"]

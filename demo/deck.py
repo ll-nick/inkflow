@@ -5,7 +5,6 @@ from inkflow import (
     Direction,
     Image,
     MediaFit,
-    Overlay,
     Slide,
     Transition,
     Trigger,
@@ -39,7 +38,7 @@ def main() -> Deck:
     return Deck(
         title="Inkflow Demo",
         # The inkflow mark, on top of every slide whatever layout it uses.
-        overlays=[Overlay("footer")],
+        overlays=["footer"],
         slides=[
             Slide(
                 "title",

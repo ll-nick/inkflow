@@ -213,7 +213,7 @@ class TestNew:
         [
             ("slides/new.svg", 'Slide("new")'),
             ("layouts/wide.svg", 'Slide("<name>", svg="wide")'),
-            ("overlays/footer.svg", 'Overlay("footer")'),
+            ("overlays/footer.svg", 'overlays=["footer"]'),
             ("figures/plot.svg", 'Slide("plot", svg=Path("figures/plot.svg"))'),
             ("slides/part/new.svg", 'Slide("new", svg=Path("slides/part/new.svg"))'),
             ("plot.svg", 'Slide("plot", svg=Path("plot.svg"))'),

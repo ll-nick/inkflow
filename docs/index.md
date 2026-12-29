@@ -76,7 +76,6 @@ from inkflow import (
     Deck,
     Image,
     MediaFit,
-    Overlay,
     Slide,
     Video,
     animations,
@@ -87,7 +86,7 @@ from inkflow import (
 def main() -> Deck:
     return Deck(
         # Elements, such as a logo, composited on top of every slide
-        overlays=[Overlay("footer")],
+        overlays=["footer"],
         slides=[
             # Every slide has a name, and its files are found by it.
             # slides/title.svg: draw freely in any editor

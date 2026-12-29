@@ -14,8 +14,16 @@ from inkflow.enums import (
     Muted,
     VAlign,
 )
-from inkflow.overlay import Overlay
-from inkflow.provenance import SourceTracked
+from inkflow.provenance import DeckError, SourceTracked
+from inkflow.references import (
+    AssetKind,
+    Layout,
+    Overlay,
+    as_overlays,
+    name_problem,
+    overlays_problem,
+    reference_problem,
+)
 from inkflow.themes import Builtin, Theme
 from inkflow.transitions import Transition
 
@@ -170,7 +178,7 @@ class Slide(SourceTracked):
     """The slide's name, unique in the deck, hidden slides included. It finds the
     slide's files and is the target of ``slide:`` links. It cannot contain ``/``,
     ``\\`` or ``:``, or end in ``.svg`` or ``.md``."""
-    svg: Path | str | None = None
+    svg: Layout | Path | str | None = None
     """The SVG the slide is built on. ``None`` means ``slides/<name>.svg``, which has
     to exist. A string (``"content"``) is the name of a layout, searched in the
     project, then the theme, then the built-in ones; prefix it with ``local:``,
@@ -189,9 +197,10 @@ class Slide(SourceTracked):
     reveals in the content."""
     transition: Transition | None = None
     """Transition into this slide. ``None`` inherits the deck default."""
-    overlays: Sequence[Overlay] | None = None
-    """Chrome composited on top of this slide, in paint order. ``None`` inherits the
-    deck's overlays; ``[]`` opts this slide out of all chrome."""
+    overlays: Sequence[Overlay | Path | str] | None = None
+    """Chrome composited on top of this slide, in paint order, each given as for
+    ``Overlay``. ``None`` inherits the deck's overlays; ``[]`` opts this slide out of
+    all chrome."""
     extra_style: Content = None
     """CSS appended to the deck style for this slide. A ``Path`` is a file, relative to
     ``deck.py``; a string is the CSS itself."""
@@ -207,6 +216,15 @@ class Slide(SourceTracked):
     """When ``False``, the slide is excluded from the presentation entirely."""
     font_size: int | None = None
     """Per-slide base font size in px. ``None`` inherits ``Deck.font_size``."""
+
+    def __post_init__(self) -> None:
+        problem = (
+            name_problem(self.name)
+            or reference_problem(self.svg, AssetKind.LAYOUT)
+            or overlays_problem(self.overlays)
+        )
+        if problem is not None:
+            raise DeckError(problem, self)
 
 
 @dataclass
@@ -241,9 +259,9 @@ class Deck(SourceTracked):
     """The ordered slide list."""
     transition: Transition | None = None
     """Default transition for all slides. ``None`` defers to the theme's default."""
-    overlays: Sequence[Overlay] | None = None
-    """Chrome composited on top of every slide, in paint order. ``None`` defers to
-    the theme's overlays; ``[]`` means none."""
+    overlays: Sequence[Overlay | Path | str] | None = None
+    """Chrome composited on top of every slide, in paint order, each given as for
+    ``Overlay``. ``None`` defers to the theme's overlays; ``[]`` means none."""
     theme: Theme = field(default_factory=Builtin)
     """The deck's theme. Defaults to the built-in Catppuccin theme. Subclass
     ``Theme`` (or ``Builtin``) and pass an instance to restyle the deck."""
@@ -259,6 +277,14 @@ class Deck(SourceTracked):
     title: str | None = None
     """Presentation title, used for the browser tab, static build page, and PDF
     metadata. ``None`` infers a title from the project directory name."""
+
+    def __post_init__(self) -> None:
+        problem = overlays_problem(self.overlays)
+        if problem is not None:
+            raise DeckError(problem, self)
+        problem = overlays_problem(self.theme.overlays)
+        if problem is not None:
+            raise DeckError(f"theme {self.theme.name!r}: {problem}", self)
 
     @property
     def effective_mode(self) -> ColorMode:
@@ -278,4 +304,6 @@ class Deck(SourceTracked):
     @property
     def effective_overlays(self) -> Sequence[Overlay]:
         """Resolved default overlays: the deck value, else the theme's."""
-        return self.overlays if self.overlays is not None else self.theme.overlays
+        return as_overlays(
+            self.overlays if self.overlays is not None else self.theme.overlays
+        )

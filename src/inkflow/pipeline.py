@@ -22,7 +22,6 @@ from inkflow.content import (
 )
 from inkflow.enums import AnimationKind, ColorMode, Direction, FrameTarget, Trigger
 from inkflow.layout import (
-    AssetKind,
     resolve_chain,
     resolve_default_zone,
     resolve_reference,
@@ -36,7 +35,7 @@ from inkflow.manifest import (
     TextBox,
     Video,
 )
-from inkflow.overlay import Overlay
+from inkflow.references import AssetKind, Overlay, as_overlays
 from inkflow.slides import find_svg, load_md, load_notes, name_errors
 from inkflow.steps import StepResolver
 from inkflow.svg import compose_overlays, compose_with_ancestors, duplicate_zone_ids
@@ -98,9 +97,7 @@ def resolve_overlay_chains(
         raise ValueError("resolving overlays requires a project directory or base_dir")
     chains: list[list[Path]] = []
     for overlay in overlays:
-        path = resolve_reference(
-            overlay.src, base, project_dir, theme, AssetKind.OVERLAY
-        )
+        path = resolve_reference(overlay, base, project_dir, theme)
         ancestors = resolve_chain(path, project_dir, theme, AssetKind.OVERLAY)
         chains.append([*ancestors, path])
     return chains
@@ -559,7 +556,9 @@ def process_slide(
     """Return the processed SVG string and the slide's markdown-derived notes."""
     src = find_svg(slide, ctx.project_dir, ctx.theme)
     chain = resolve_chain(src, ctx.project_dir, ctx.theme)
-    overlays = slide.overlays if slide.overlays is not None else ctx.overlays
+    overlays = (
+        as_overlays(slide.overlays) if slide.overlays is not None else ctx.overlays
+    )
     overlay_chains = resolve_overlay_chains(overlays, ctx.project_dir, ctx.theme)
 
     doc = SlideSvg.read(src, ctx.assets)

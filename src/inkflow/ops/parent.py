@@ -10,7 +10,6 @@ from rich.text import Text
 from inkflow import ns, sync
 from inkflow.clean import strip_preview_layers
 from inkflow.layout import (
-    AssetKind,
     has_preview_layers,
     resolve_parent_path,
     with_preview_layers,
@@ -23,6 +22,7 @@ from inkflow.ops.registry import (
     register,
     register_group,
 )
+from inkflow.references import AssetKind
 from inkflow.svg import with_namespaces
 from inkflow.svgio import SvgElement
 

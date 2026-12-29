@@ -2,7 +2,7 @@
 paths:
   - "src/inkflow/layout.py"
   - "src/inkflow/pipeline.py"
-  - "src/inkflow/overlay.py"
+  - "src/inkflow/references.py"
   - "src/inkflow/sync.py"
   - "src/inkflow/verify.py"
   - "src/inkflow/svg.py"
@@ -24,7 +24,8 @@ This lets a logo or footer reach every layout without a wrapper layout per layou
 **Overlays compose in front rather than sit at the root of the parent chain**
 because the root layout is a full-canvas background rect that would paint over them.
 
-**`layouts/` and `overlays/` are separate namespaces with one grammar** (`AssetKind`).
+**`layouts/` and `overlays/` are separate namespaces with one grammar**.
+`Layout` and `Overlay` share the base `ComposableSvg`, and their `kind` is the folder.
 The separation is load-bearing:
 a bare parent on an overlay can only find another overlay,
 so it cannot pull in a layout whose background would cover the whole deck.

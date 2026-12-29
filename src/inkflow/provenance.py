@@ -15,7 +15,13 @@ from pathlib import Path
 from types import CodeType, FrameType
 from typing import Self
 
-__all__ = ["SourceLocation", "SourceTracked", "source_location", "written_at"]
+__all__ = [
+    "DeckError",
+    "SourceLocation",
+    "SourceTracked",
+    "source_location",
+    "written_at",
+]
 
 # Namespaced: user subclasses of Animation/Transition add their own fields, and this
 # attribute must never collide with one of them.
@@ -95,6 +101,18 @@ def source_location(obj: object) -> SourceLocation | None:
     """Where ``obj`` was constructed, or ``None`` if that was not recorded."""
     location = getattr(obj, _ATTRIBUTE, None)
     return location if isinstance(location, SourceLocation) else None
+
+
+class DeckError(ValueError):
+    """Something in ``deck.py`` cannot be right, whatever files there are.
+
+    The message starts with where ``obj`` was constructed, so it needs no traceback.
+    """
+
+    def __init__(self, message: str, obj: object) -> None:
+        location = source_location(obj)
+        place = f"{location.path.name}:{location.line}: " if location else ""
+        super().__init__(place + message)
 
 
 def written_at(obj: object, project_dir: Path) -> str:

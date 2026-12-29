@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import ClassVar, cast
 
 from inkflow.enums import ColorMode
-from inkflow.overlay import Overlay
+from inkflow.references import Overlay
 from inkflow.transitions import Cut, Transition
 
 __all__ = ["Builtin", "Palette", "Theme", "Typography"]
@@ -169,10 +169,10 @@ class Theme:
     """Base font size (px) for zone content, unless the deck or slide overrides it."""
     transition: Transition = Cut()
     """Slide transition a deck gets when it sets none of its own."""
-    overlays: Sequence[Overlay] = ()
+    overlays: Sequence[Overlay | Path | str] = ()
     """Chrome composited on top of every slide, unless the deck or slide overrides
-    it. Lets a theme ship its own branding, resolved against the theme's
-    ``overlays/`` directory."""
+    it. Lets a theme ship its own branding: ``"theme:brand"`` is in the theme's
+    ``overlays/`` directory, while a ``Path`` is relative to the deck that uses it."""
 
     # palette per mode; defaults are the neutral floor (dark via Palette(), light via
     # the light-floor constant). Override off these with `dataclasses.replace`.
