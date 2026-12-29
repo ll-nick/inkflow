@@ -475,6 +475,20 @@ class TestVerify:
         assert "no-file.svg" in result.output
 
     @pytest.mark.usefixtures("project")
+    def test_named_file_is_checked_although_another_slide_has_none(
+        self, runner: CliRunner
+    ) -> None:
+        Path("deck.py").write_text(
+            "from inkflow import Deck, Slide\n"
+            + "def main():\n"
+            + "    return Deck(slides=[Slide('no-file'), Slide('01')])\n",
+            encoding="utf-8",
+        )
+        result = runner.invoke(main, ["verify", "slides/01.svg"])
+        assert result.exit_code == 0, result.output
+        assert "01" in result.output
+
+    @pytest.mark.usefixtures("project")
     def test_named_file_with_a_missing_layout_is_an_error(
         self, runner: CliRunner
     ) -> None:
@@ -494,6 +508,16 @@ class TestVerify:
         result = runner.invoke(main, ["verify", *files])
         assert result.exit_code == 1
         assert "2 slides are called '[same]'" in result.output
+
+    @pytest.mark.usefixtures("project")
+    def test_unused_files_are_listed_but_never_fail(self, runner: CliRunner) -> None:
+        assert runner.invoke(main, ["svg", "sync", "slides/01.svg"]).exit_code == 0
+        Path("slides/draft.md").write_text("# Draft", encoding="utf-8")
+        result = runner.invoke(main, ["verify", "--strict"])
+        assert "no slide uses draft.md" in result.output
+        assert result.exit_code == 0
+        named = runner.invoke(main, ["verify", "slides/01.svg"])
+        assert "draft.md" not in named.output
 
     @pytest.mark.usefixtures("project")
     def test_warning_fails_only_with_strict(self, runner: CliRunner) -> None:
@@ -642,6 +666,10 @@ class TestInitScaffold:
         out = tmp_path / "build"
         build_static_html(Path("my-talk/deck.py").resolve(), out)
         assert (out / "index.html").exists()
+        # A misnamed file is no error, so the build alone would not notice one.
+        verified = runner.invoke(main, ["verify", "--strict", "-d", "my-talk/deck.py"])
+        assert verified.exit_code == 0, verified.output
+        assert "no slide uses" not in verified.output
 
     def test_writes_pyproject_with_inkflow_dependency(
         self, runner: CliRunner, tmp_path: Path, monkeypatch: pytest.MonkeyPatch

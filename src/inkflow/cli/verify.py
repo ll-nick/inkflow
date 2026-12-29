@@ -14,7 +14,7 @@ from inkflow.manifest import Slide
 from inkflow.provenance import written_at
 from inkflow.slides import find_svg, name_errors, name_problem
 from inkflow.themes import Theme
-from inkflow.verify import verify_slide
+from inkflow.verify import unused_files, verify_slide
 
 
 @main.command("verify")
@@ -41,7 +41,11 @@ def verify_cmd(
     removes it anyway; an
     overlay paints an opaque full-canvas rect, which would hide the slide. Warnings:
     animation steps are not contiguous from 1, a zone id is declared twice after
-    composition, or layout layers are stale (run `inkflow svg sync`).
+    composition, a layout gets no content, or layout layers are stale (run
+    `inkflow svg sync`).
+
+    Files in `slides/` and `notes/` that no slide uses are listed as well, unless
+    FILES are given. They never fail the command, not even with `--strict`.
 
     Exits 1 on any error, or on any warning when `--strict` is set. Hidden slides
     (`visible=False`) are skipped unless `--all` is passed, except for names and
@@ -86,6 +90,11 @@ def verify_cmd(
             else:
                 has_warn = True
         _print_slide_issues(slide.name + written_at(slide, project_dir), issues)
+    if not files:
+        for folder, names in unused_files(deck_obj, project_dir).items():
+            # Not in `has_warn`: another deck can use them, or they are drafts.
+            message = f"no slide uses {', '.join(names)}"
+            _print_slide_issues(f"{folder}/", [("warn", message)])
 
     if has_error or (strict and has_warn):
         sys.exit(1)

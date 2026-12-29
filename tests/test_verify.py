@@ -6,12 +6,12 @@ from pathlib import Path
 from typing import cast
 
 from inkflow.animations import FadeIn, Frame, PlayVideo
-from inkflow.manifest import Deck, Image, Slide, Video
+from inkflow.manifest import Deck, Image, Inline, Slide, Video
 from inkflow.ops import OpContext, svg
 from inkflow.overlay import Overlay
 from inkflow.provenance import source_location
 from inkflow.sync import PreviewContext
-from inkflow.verify import verify_slide
+from inkflow.verify import unused_files, verify_slide
 
 _LAYOUT_SVG = textwrap.dedent("""\
     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080">
@@ -411,3 +411,100 @@ class TestVerifySyncCheck:
         assert not any(
             "stale" in msg for _, msg in verify_slide(slide, tmp_path, None, preview)
         )
+
+
+class TestVerifyLayoutContent:
+    def _warnings(self, slide: Slide, project_dir: Path) -> list[str]:
+        issues = verify_slide(slide, project_dir, None, _preview(project_dir))
+        return [msg for level, msg in issues if level == "warn"]
+
+    def test_layout_without_content_warns(self, tmp_path: Path) -> None:
+        (warning,) = self._warnings(Slide("a", svg="builtin:content"), tmp_path)
+        assert "gets no content" in warning
+        assert "slides/a.md" in warning
+
+    def test_layout_with_content_is_fine(self, tmp_path: Path) -> None:
+        _setup(tmp_path)
+        (tmp_path / "slides" / "a.md").write_text("Hi", encoding="utf-8")
+        for slide in (
+            Slide("a", svg="content"),
+            Slide("b", svg="content", md=Inline("")),
+            Slide("b", svg="content", zones={"content": "Hi"}),
+            Slide("b", svg="base"),  # has no zone to fill
+        ):
+            assert self._warnings(slide, tmp_path) == []
+
+    def test_only_the_layouts_own_content_zones_count(self, tmp_path: Path) -> None:
+        for file, zone in (
+            ("layouts/numbered-only.svg", "zone-slide-number"),
+            ("layouts/plain.svg", "other"),
+            ("overlays/chrome.svg", "zone-chrome"),
+        ):
+            path = tmp_path / file
+            path.parent.mkdir(exist_ok=True)
+            path.write_text(_LAYOUT_SVG.replace("zone-content", zone), encoding="utf-8")
+        assert self._warnings(Slide("a", svg="numbered-only"), tmp_path) == []
+        with_chrome = Slide("a", svg="plain", overlays=[Overlay("chrome")])
+        assert self._warnings(with_chrome, tmp_path) == []
+
+    def test_own_drawing_may_leave_zones_empty(self, tmp_path: Path) -> None:
+        _setup(tmp_path)
+        assert self._warnings(Slide("01-title"), tmp_path) == []
+
+
+class TestUnusedFiles:
+    def _project(self, tmp_path: Path, *files: str) -> Path:
+        for file in files:
+            path = tmp_path / file
+            path.parent.mkdir(exist_ok=True)
+            content = _SLIDE_SVG if path.suffix == ".svg" else "Hi"
+            path.write_text(content, encoding="utf-8")
+        return tmp_path
+
+    def test_files_without_a_slide_are_listed(self, tmp_path: Path) -> None:
+        project = self._project(
+            tmp_path,
+            *("slides/a.svg", "slides/a.md", "notes/a.md"),
+            *("slides/b.svg", "slides/c.md", "slides/photo.png", "notes/d.md"),
+        )
+        assert unused_files(Deck(slides=[Slide("a")]), project) == {
+            "slides": ["b.svg", "c.md"],
+            "notes": ["d.md"],
+        }
+
+    def test_what_a_written_field_replaces_is_unused(self, tmp_path: Path) -> None:
+        project = self._project(tmp_path, "slides/a.svg", "slides/a.md", "slides/b.md")
+        deck = Deck(slides=[Slide("a", svg="content", md="slides/b.md")])
+        assert unused_files(deck, project) == {"slides": ["a.md", "a.svg"]}
+
+    def test_hidden_slides_and_parents_use_their_files(self, tmp_path: Path) -> None:
+        project = self._project(tmp_path, "slides/base.svg")
+        (project / "slides" / "a.svg").write_text(
+            _SLIDE_SVG.replace("viewBox", 'inkflow:parent="./base.svg" viewBox'),
+            encoding="utf-8",
+        )
+        assert unused_files(Deck(slides=[Slide("a", visible=False)]), project) == {}
+
+    def test_overlays_are_used(self, tmp_path: Path) -> None:
+        project = self._project(tmp_path, "slides/a.svg", "slides/chrome.svg")
+        deck = Deck(slides=[Slide("a")], overlays=[Overlay("./slides/chrome.svg")])
+        assert unused_files(deck, project) == {}
+
+    def test_images_are_used(self, tmp_path: Path) -> None:
+        project = self._project(
+            tmp_path, "slides/a.svg", "slides/plot.svg", "slides/photo.svg"
+        )
+        (project / "slides" / "a.md").write_text("![](plot.svg)", encoding="utf-8")
+        deck = Deck(slides=[Slide("a", zones={"media": Image("slides/photo.svg")})])
+        assert unused_files(deck, project) == {}
+
+    def test_a_longer_file_name_is_no_mention(self, tmp_path: Path) -> None:
+        project = self._project(tmp_path, "slides/plot.svg", "slides/big-plot.svg")
+        assert unused_files(Deck(slides=[Slide("big-plot")]), project) == {
+            "slides": ["plot.svg"]
+        }
+
+    def test_a_broken_slide_does_not_stop_the_others(self, tmp_path: Path) -> None:
+        project = self._project(tmp_path, "slides/a.svg", "slides/b.svg")
+        deck = Deck(slides=[Slide("gone"), Slide("x", md="gone.md"), Slide("a")])
+        assert unused_files(deck, project) == {"slides": ["b.svg"]}
