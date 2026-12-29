@@ -21,6 +21,7 @@ from inkflow.provenance import written_at
 from inkflow.slides import (
     NOTES_FOLDER,
     SLIDES_FOLDER,
+    SlideFileError,
     find_md,
     find_notes,
     find_svg,
@@ -65,9 +66,14 @@ def _check_files(slide: Slide, project_dir: Path) -> list[Issue]:
     issues: list[Issue] = []
     for find in (find_md, find_notes):
         try:
-            _ = find(slide, project_dir)
-        except ValueError as exc:
+            path = find(slide, project_dir)
+        except SlideFileError as exc:
             issues.append(("error", str(exc)))
+            continue
+        try:
+            _ = path.read_text(encoding="utf-8") if path is not None else None
+        except (OSError, UnicodeError) as exc:
+            issues.append(("error", f"cannot read {path}: {exc}"))
     return issues
 
 

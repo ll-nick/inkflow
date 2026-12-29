@@ -104,7 +104,8 @@ def _is_built_on(
     slide: Slide, files: set[Path], project_dir: Path, theme: Theme
 ) -> bool:
     try:
-        return find_svg(slide, project_dir, theme) in files
+        # FILES are resolved too, so a symlink is found by either name.
+        return find_svg(slide, project_dir, theme).resolve() in files
     except ValueError:
         return False
 

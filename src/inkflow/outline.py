@@ -257,7 +257,7 @@ class _SlideOutliner:
         except SlideFileError as exc:
             errors.append(str(exc))
             return None
-        except OSError as exc:
+        except (OSError, UnicodeError) as exc:
             errors.append(f"markdown not readable: {exc}")
             return None
         return parse_markdown_zones(loaded.text) if loaded is not None else None

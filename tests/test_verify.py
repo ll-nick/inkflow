@@ -89,6 +89,15 @@ class TestVerifyFiles:
         issues = verify_slide(slide, tmp_path, None, _preview(tmp_path))
         assert any("md file not found" in msg for _, msg in issues)
 
+    def test_unreadable_text_is_an_error(self, tmp_path: Path) -> None:
+        src = _setup(tmp_path)
+        (tmp_path / "latin.md").write_bytes(b"caf\xe9")
+        slide = Slide("x", svg=src, md=Path("latin.md"), notes=Path("latin.md"))
+        issues = verify_slide(slide, tmp_path, None, _preview(tmp_path))
+        errors = [msg for level, msg in issues if level == "error"]
+        assert len(errors) == 2
+        assert all("cannot read" in msg and "latin.md" in msg for msg in errors)
+
     def test_present_md_no_issue(self, tmp_path: Path) -> None:
         src = _setup(tmp_path)
         md = tmp_path / "slides" / "01-title.md"
@@ -486,7 +495,7 @@ class TestUnusedFiles:
     def test_hidden_slides_and_parents_use_their_files(self, tmp_path: Path) -> None:
         project = self._project(tmp_path, "slides/base.svg")
         (project / "slides" / "a.svg").write_text(
-            _SLIDE_SVG.replace("viewBox", 'inkflow:parent="./base.svg" viewBox'),
+            _SLIDE_SVG.replace("viewBox", 'inkflow:parent="./base" viewBox'),
             encoding="utf-8",
         )
         assert unused_files(Deck(slides=[Slide("a", visible=False)]), project) == {}
@@ -506,9 +515,8 @@ class TestUnusedFiles:
 
     def test_a_longer_file_name_is_no_mention(self, tmp_path: Path) -> None:
         project = self._project(tmp_path, "slides/plot.svg", "slides/big-plot.svg")
-        assert unused_files(Deck(slides=[Slide("big-plot")]), project) == {
-            "slides": ["plot.svg"]
-        }
+        slide = Slide("big-plot", md="![](big-plot.svg)")
+        assert unused_files(Deck(slides=[slide]), project) == {"slides": ["plot.svg"]}
 
     def test_a_broken_slide_does_not_stop_the_others(self, tmp_path: Path) -> None:
         project = self._project(tmp_path, "slides/a.svg", "slides/b.svg")

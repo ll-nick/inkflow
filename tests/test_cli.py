@@ -489,6 +489,20 @@ class TestVerify:
         assert "01" in result.output
 
     @pytest.mark.usefixtures("project")
+    @pytest.mark.parametrize("name", ["slides/linked.svg", "slides/01.svg"])
+    def test_named_file_can_be_a_symlink(self, runner: CliRunner, name: str) -> None:
+        Path("slides/linked.svg").symlink_to("01.svg")
+        Path("deck.py").write_text(
+            "from inkflow import Deck, Slide\n"
+            + "def main():\n"
+            + "    return Deck(slides=[Slide('linked', zones={'gone': 'x'})])\n",
+            encoding="utf-8",
+        )
+        result = runner.invoke(main, ["verify", name])
+        assert result.exit_code == 1
+        assert "linked" in result.output
+
+    @pytest.mark.usefixtures("project")
     def test_named_file_with_a_missing_layout_is_an_error(
         self, runner: CliRunner
     ) -> None:
