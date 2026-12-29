@@ -397,6 +397,15 @@ class TestBuildSlideContent:
         assert m.fit == "cover"
         assert m.align == "top"
 
+    def test_textbox_takes_markdown_like_a_string(self) -> None:
+        text = "Some **bold** text\n\n![](b/../a.png)"
+        result = build_slide_content(None, {"a": text, "b": TextBox(text)}).content
+        assert result["zone-a"] == result["zone-b"]
+        box = result["zone-b"]
+        assert isinstance(box, TextBox)
+        assert "<strong>bold</strong>" in (box.text or "")
+        assert 'src="a.png"' in (box.text or "")
+
     def test_media_paths_become_references(self) -> None:
         video = Video(Path("a.mp4"), alt_src=Path("b/../b.mp4"), poster=Path("c.png"))
         resolved = build_slide_content(None, {"a": video}).content["zone-a"]

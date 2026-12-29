@@ -41,7 +41,8 @@ completions, type hints and plain Python are the point of the manifest.
 - **`Easing` and `Trigger` are `str` value objects** with presets and a constructor
   (`Easing.cubic_bezier(...)`, `Trigger.at(n)`), so magic strings never enter the API.
 - **A string is accepted where it can mean only one thing.**
-  In `svg` and `overlays` it is a name, in `md`, `notes`, `style` and `extra_style` the text itself.
+  In `svg` and `overlays` it is a name, in `md`, `notes`, `style` and `extra_style` the text itself,
+  and in a zone Markdown, with or without a `TextBox`.
   A file is a `Path` in all of them.
   In `Image` and `Video` a string is a URL or a file, which are told apart by how they start.
 - **Fields keep what the author wrote**, because commands write it back into `deck.py`.

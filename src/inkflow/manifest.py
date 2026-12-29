@@ -42,17 +42,17 @@ a ``str`` is the text itself. ``None`` means "not set". Used by ``Slide.md``,
 class TextBox(SourceTracked):
     """Explicit text content and alignment for a named zone in an SVG slide.
 
-    Pass it as a value in a slide's ``zones`` dict to inject HTML into that zone
-    with alignment control. Each alignment param defaults to ``None``, meaning
+    Pass it as a value in a slide's ``zones`` dict to fill that zone with
+    text and control its alignment. Each alignment param defaults to ``None``, meaning
     "defer to the layout's CSS variable".
 
     ```python
-    TextBox(text="<p>My content</p>", align=Align.CENTER, valign=VAlign.CENTER)
+    TextBox("**Thank you!**", align=Align.CENTER, valign=VAlign.CENTER)
     ```
     """
 
     text: str | None = None
-    """HTML content to inject into the zone."""
+    """Inline Markdown, like a plain string in ``zones``."""
     align: Align | None = None
     """Horizontal text alignment. ``None`` defers to the layout CSS variable."""
     valign: VAlign | None = None

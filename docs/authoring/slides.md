@@ -129,7 +129,7 @@ Slide(
 | Value | Result |
 |---|---|
 | `str` | Rendered as inline Markdown |
-| `TextBox` | Text with explicit `align`, `valign` and `padding` |
+| `TextBox` | The same, with explicit `align`, `valign` and `padding` |
 | `Image` / `Video` | Media, fitted and cropped to the zone. Takes a file, relative to `deck.py`, or a URL |
 
 A zone the slide never fills is removed from the output rather than left empty.

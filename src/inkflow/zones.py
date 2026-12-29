@@ -481,11 +481,11 @@ def _reroute_zones(
 
 
 def _resolve_zone_value(item: TextBox | Media, source: AssetSource) -> TextBox | Media:
-    """Canonicalise the asset references a deck.py zone value carries."""
+    """Render a deck.py zone value's text and canonicalise its asset references."""
     if isinstance(item, TextBox):
         if item.text is None:
             return item
-        return replace(item, text=source.html(item.text))
+        return replace(item, text=source.html(markdown_to_html(item.text)))
     resolved = replace(
         item,
         src=source.ref(reference_text(item.src)),
