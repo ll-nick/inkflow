@@ -56,7 +56,7 @@ class EditableFile(TypedDict):
 
 
 class SlideData(TypedDict):
-    id: str
+    name: str
     svg: str
     title: str
     notes: str
@@ -719,7 +719,7 @@ def process_deck(deck: Deck, project_dir: Path, deck_path: Path) -> list[SlideDa
 
         results.append(
             {
-                "id": slide.name,
+                "name": slide.name,
                 "svg": svg,
                 "title": title,
                 "notes": notes,

@@ -8,8 +8,8 @@ import { toggleLaser } from "./laser";
 import {
     advance,
     gotoFirst,
-    gotoId,
     gotoLast,
+    gotoSlide,
     nextSlide,
     prevSlide,
     retreat,
@@ -44,7 +44,7 @@ const isCoarse = () => window.matchMedia("(pointer: coarse)").matches;
 stageEl.addEventListener("click", (e) => {
     const slideLink = (e.target as Element).closest?.("[data-inkflow-slide]");
     if (slideLink) {
-        gotoId(slideLink.getAttribute("data-inkflow-slide") ?? "");
+        gotoSlide(slideLink.getAttribute("data-inkflow-slide") ?? "");
         return;
     }
     if ((e.target as Element).closest?.("a[href]")) return;

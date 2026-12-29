@@ -671,7 +671,7 @@ class TestSlideNames:
         slide.write_text(_PLAIN_SVG, encoding="utf-8")
         deck = Deck(slides=[Slide("plain")])
         results = process_deck(deck, tmp_path, tmp_path / "deck.py")
-        assert results[0]["id"] == "plain"
+        assert results[0]["name"] == "plain"
 
     def test_process_deck_lists_all_wrong_names_on_one_line(
         self, tmp_path: Path

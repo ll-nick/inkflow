@@ -10,8 +10,8 @@ import {
 import { CUT, inflightDirection, loadSlide, snapInflight } from "./transitions";
 import { sendNav, sendSnap } from "./websocket";
 
-export function gotoId(id: string): boolean {
-    const idx = state.slides.findIndex((s) => s.id === id);
+export function gotoSlide(name: string): boolean {
+    const idx = state.slides.findIndex((s) => s.name === name);
     if (idx < 0) return false;
     history.pushState(null, "", window.location.href);
     state.slideIndex = idx;

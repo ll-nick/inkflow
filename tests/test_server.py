@@ -249,7 +249,7 @@ def test_coerce_nav_defaults_when_fields_absent() -> None:
 
 def _slide_with_files(*files: EditableFile) -> SlideData:
     return {
-        "id": "s",
+        "name": "s",
         "svg": "",
         "title": "",
         "notes": "",

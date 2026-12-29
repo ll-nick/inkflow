@@ -62,7 +62,7 @@ describe("picker title escaping (F-018)", () => {
         const evil = `<img src=x onerror="window.__pwned=1">`;
         state.slides = [
             {
-                id: "a",
+                name: "a",
                 svg: "<svg/>",
                 title: evil,
                 notes: "",
