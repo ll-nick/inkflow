@@ -43,8 +43,9 @@ completions, type hints and plain Python are the point of the manifest.
 - **A string is accepted where it can mean only one thing.**
   In `svg` and `overlays` it is a name, in `md`, `notes`, `style` and `extra_style` the text itself.
   A file is a `Path` in all of them.
+  In `Image` and `Video` a string is a URL or a file, which are told apart by how they start.
 - **Fields keep what the author wrote**, because commands write it back into `deck.py`.
-  Code that uses a value gets its type from `references.py`: `as_layout`, `as_overlays`.
+  Code that uses a value gets its type from `references.py`: `as_layout`, `as_overlays`, `media_source`.
 - **What is wrong whatever files there are raises a `DeckError` when it is constructed**,
   such as a slide name with a slash.
   It names the line in `deck.py`, so commands print it without a traceback.

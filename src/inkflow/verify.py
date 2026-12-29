@@ -18,7 +18,7 @@ from inkflow.layout import (
 from inkflow.manifest import Deck, Media, Slide, Video
 from inkflow.pipeline import resolve_overlay_chains
 from inkflow.provenance import written_at
-from inkflow.references import as_overlays, reference_text
+from inkflow.references import as_overlays, media_source, reference_text
 from inkflow.slides import (
     NOTES_FOLDER,
     SLIDES_FOLDER,
@@ -85,16 +85,10 @@ def _check_media(slide: Slide, project_dir: Path) -> list[Issue]:
             refs = [content.src, content.alt_src]
             if isinstance(content, Video):
                 refs.append(content.poster)
-            for src_field in filter(None, refs):
-                if src_field.startswith(("http://", "https://", "//")):
-                    continue
-                media_p = (
-                    Path(src_field)
-                    if Path(src_field).is_absolute()
-                    else project_dir / src_field
-                )
-                if not media_p.exists():
-                    issues.append(("error", f"media not found: {src_field}"))
+            for ref in refs:
+                source = media_source(ref) if ref is not None else None
+                if isinstance(source, Path) and not (project_dir / source).is_file():
+                    issues.append(("error", f"media not found: {source.as_posix()}"))
     return issues
 
 

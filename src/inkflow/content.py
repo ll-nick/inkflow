@@ -11,6 +11,7 @@ from inkflow.enums import Muted
 from inkflow.logging import logger
 from inkflow.manifest import Media, TextBox, Video
 from inkflow.markdown import html_fragment_to_xml
+from inkflow.references import reference_text
 from inkflow.svg import ensure_defs
 from inkflow.svgio import SvgElement
 
@@ -361,7 +362,7 @@ def _make_video_element(src: str, style: str, item: Video) -> SvgElement:
     if muted:
         el.set("muted", "")
     if item.poster is not None:
-        el.set("poster", item.poster)
+        el.set("poster", reference_text(item.poster))
     if item.autoplay:
         el.set("data-autoplay", "")
     if item.loop:
@@ -414,14 +415,14 @@ def _replace_with_media(
         fo.set("clip-path", _add_clip_path(root, zone_id, geom.clip_shape))
 
     if item.alt_src is None:
-        fo.append(make(item.src, base_style + "display:block;"))
+        fo.append(make(reference_text(item.src), base_style + "display:block;"))
     else:
         # display is managed by CSS via [data-inkflow-theme] selectors
         primary_theme = "dark" if dark_mode else "light"
         alt_theme = "light" if dark_mode else "dark"
-        primary_el = make(item.src, base_style)
+        primary_el = make(reference_text(item.src), base_style)
         primary_el.set("data-inkflow-theme", primary_theme)
-        alt_el = make(item.alt_src, base_style)
+        alt_el = make(reference_text(item.alt_src), base_style)
         alt_el.set("data-inkflow-theme", alt_theme)
         fo.append(primary_el)
         fo.append(alt_el)

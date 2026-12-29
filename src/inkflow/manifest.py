@@ -5,6 +5,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TypeAlias
 
+from typing_extensions import override
+
 from inkflow.animations import Cue
 from inkflow.enums import (
     Align,
@@ -68,9 +70,10 @@ class _MediaBase(SourceTracked):
     union + ``isinstance``) and is not part of the public API.
     """
 
-    src: str
-    """Path to a media file, or a URL."""
-    alt_src: str | None = None
+    src: Path | str
+    """The media file, relative to ``deck.py``, or a URL. A file can be a string or a
+    ``Path``."""
+    alt_src: Path | str | None = None
     """Alternative source used in the other color mode."""
     fit: MediaFit = MediaFit.CONTAIN
     """CSS ``object-fit`` value."""
@@ -80,6 +83,14 @@ class _MediaBase(SourceTracked):
     """Horizontal offset in pixels."""
     y: float = 0.0
     """Vertical offset in pixels."""
+
+    def __post_init__(self) -> None:
+        self._refuse_empty("src", self.src)
+        self._refuse_empty("alt_src", self.alt_src)
+
+    def _refuse_empty(self, field_name: str, value: Path | str | None) -> None:
+        if value == "":
+            raise DeckError(f"{field_name} is empty. Give a file or a URL", self)
 
 
 @dataclass
@@ -121,13 +132,18 @@ class Video(_MediaBase):
     mutes."""
     loop: bool = False
     """Restart from ``start`` when the clip ends."""
-    poster: str | None = None
-    """Path/URL of a still image shown before playback begins."""
+    poster: Path | str | None = None
+    """File or URL of a still image shown before playback begins."""
     start: float | None = None
     """Trim-in time in seconds (temporal trim, distinct from the spatial
     ``fit``/``align`` crop)."""
     end: float | None = None
     """Trim-out time in seconds."""
+
+    @override
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        self._refuse_empty("poster", self.poster)
 
 
 Media = Image | Video

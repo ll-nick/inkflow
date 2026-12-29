@@ -1,4 +1,4 @@
-"""What ``deck.py`` can refer to: slide names, layouts, overlays and files.
+"""What ``deck.py`` can refer to: slide names, layouts, overlays, files and URLs.
 
 The objects in ``deck.py`` keep what the author wrote. They check it when they are
 constructed, and whoever uses a value gets its type from here.
@@ -22,9 +22,11 @@ __all__ = [
     "Namespace",
     "Overlay",
     "QualifiedName",
+    "Url",
     "as_layout",
     "as_overlays",
     "from_attribute",
+    "media_source",
     "name_problem",
     "overlays_problem",
     "reference_problem",
@@ -250,6 +252,24 @@ def reference_text(reference: ComposableSvg | Path | str) -> str:
     if isinstance(reference, ComposableSvg):
         reference = reference.src
     return reference.as_posix() if isinstance(reference, Path) else reference
+
+
+# ── Media ─────────────────────────────────────────────────────────────────────
+
+
+class Url(str):
+    """An address that is left as it is, not a file of the project."""
+
+    __slots__: tuple[str, ...] = ()
+
+    PREFIXES: ClassVar[tuple[str, ...]] = ("http://", "https://", "//", "data:")
+
+
+def media_source(src: Path | str) -> Path | Url:
+    """The file or URL that an ``Image`` or ``Video`` shows."""
+    if isinstance(src, str) and src.startswith(Url.PREFIXES):
+        return Url(src)
+    return Path(src)
 
 
 # ── Slide names ───────────────────────────────────────────────────────────────

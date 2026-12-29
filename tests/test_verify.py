@@ -106,6 +106,30 @@ class TestVerifyFiles:
 
 
 class TestVerifyMedia:
+    def test_a_path_is_checked_like_a_string(self, tmp_path: Path) -> None:
+        src = _setup(tmp_path)
+        present = tmp_path / "photo.jpg"
+        present.write_bytes(b"")
+        video = Video(Path("photo.jpg"), alt_src=present, poster=Path("gone.jpg"))
+        slide = Slide("x", svg=src, zones={"content": video})
+        issues = verify_slide(slide, tmp_path, None, _preview(tmp_path))
+        media = [msg for _, msg in issues if "media" in msg]
+        assert media == ["media not found: gone.jpg"]
+
+    def test_the_other_color_mode_is_checked(self, tmp_path: Path) -> None:
+        src = _setup(tmp_path)
+        image = Image("https://a.b/c.png", alt_src="gone.jpg")
+        slide = Slide("x", svg=src, zones={"content": image})
+        issues = verify_slide(slide, tmp_path, None, _preview(tmp_path))
+        assert ("error", "media not found: gone.jpg") in issues
+
+    def test_data_url_skipped(self, tmp_path: Path) -> None:
+        src = _setup(tmp_path)
+        image = Image("data:image/png;base64,AAAA")
+        slide = Slide("x", svg=src, zones={"content": image})
+        issues = verify_slide(slide, tmp_path, None, _preview(tmp_path))
+        assert not any("media" in msg for _, msg in issues)
+
     def test_missing_local_media_is_error(self, tmp_path: Path) -> None:
         src = _setup(tmp_path)
         slide = Slide("x", svg=src, zones={"content": Image("assets/missing.jpg")})
