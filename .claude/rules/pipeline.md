@@ -33,8 +33,9 @@ so slide numbers, zone content and cues reach overlay elements without extra cod
 Every slide has a unique name, and `slides.py` is the only place that finds files by it.
 What is written in `svg`, `md` or `notes` wins over that convention and has to exist.
 
-- `svg` has the grammar of `inkflow:parent`, so its spelling alone says whether it is a layout.
-  It never depends on which files exist in `slides/`.
+- In `deck.py` a file is always a `Path`, and a string is a name or the text itself.
+  What a string means therefore never depends on which files exist.
+  `inkflow:parent` is an SVG attribute and has only strings, so there a slash marks a path.
 - `name_errors` takes the whole deck, hidden slides included,
   and is reported by whoever uses the deck.
   `Slide(...)` does not raise, so that `verify` and `deck show` can list every wrong name at once.

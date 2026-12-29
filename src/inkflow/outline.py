@@ -23,10 +23,11 @@ from inkflow.enums import FrameTarget
 from inkflow.layout import (
     SLIDE_NUMBER_ZONE_IDS,
     discover_layouts,
+    reference_text,
     resolve_chain,
     resolve_default_zone,
 )
-from inkflow.manifest import Content, Deck, Inline, Slide
+from inkflow.manifest import Content, Deck, Slide
 from inkflow.overlay import Overlay
 from inkflow.pipeline import (
     SlideSvg,
@@ -123,7 +124,8 @@ class SlideOutline:
     title: str
     visible: bool
     svg: str | None
-    """As written; ``None`` when the SVG is found by the slide's name."""
+    """As written, a layout's name or a file's path; ``None`` when the SVG is found by
+    the slide's name."""
     path: str | None
     """The SVG file; ``None`` when there is none."""
     parents: list[str]
@@ -234,7 +236,7 @@ class _SlideOutliner:
             name=slide.name,
             title=title,
             visible=slide.visible,
-            svg=slide.svg,
+            svg=reference_text(slide.svg) if slide.svg is not None else None,
             path=path,
             parents=parents,
             md=md,
@@ -316,13 +318,13 @@ class _SlideOutliner:
         find: Callable[[Slide, Path], Path | None],
         errors: list[str],
     ) -> ContentRef | None:
-        if isinstance(written, Inline):
+        if isinstance(written, str):
             return ContentRef(ContentKind.INLINE, None)
         try:
             file = find(slide, self.project_dir)
         except SlideFileError as exc:
             errors.append(str(exc))
-            return ContentRef(ContentKind.FILE, written)
+            return ContentRef(ContentKind.FILE, written.as_posix() if written else None)
         if file is None:
             return None
         return ContentRef(ContentKind.FILE, _display_path(file, self.project_dir))
@@ -362,7 +364,7 @@ def _zone_names(zone_ids: Iterable[str]) -> list[str]:
 
 
 def _overlay_srcs(overlays: Sequence[Overlay] | None) -> list[str] | None:
-    return None if overlays is None else [overlay.src for overlay in overlays]
+    return None if overlays is None else [reference_text(o.src) for o in overlays]
 
 
 def _value_outline(value: Transition | None) -> ValueOutline | None:

@@ -26,6 +26,8 @@ from inkflow.layout import (
     PreviewLayer,
     PreviewLayers,
     chain_layers,
+    names_layout,
+    reference_text,
     resolve_chain,
     resolve_parent_path,
 )
@@ -184,24 +186,37 @@ def is_overlay_file(path: Path, ctx: PreviewContext) -> bool:
 
 
 def _overlay_layers(
-    overlays: Sequence[Overlay], base_dir: Path, ctx: PreviewContext
+    overlays: Sequence[Overlay],
+    base_dir: Path,
+    ctx: PreviewContext,
+    attribute: Sequence[str] | None = None,
 ) -> list[list[PreviewLayer]]:
-    """Resolve overlays to layer lists, each ``[*ancestors, overlay]``."""
+    """Resolve overlays to layer lists, each ``[*ancestors, overlay]``.
+
+    ``attribute`` holds the overlays as the file itself names them, if it does.
+    """
     if not overlays:
         return []
     chains = resolve_overlay_chains(overlays, ctx.project_dir, ctx.theme, base_dir)
+    refs = attribute or [reference_text(overlay.src) for overlay in overlays]
     return [
-        [*chain_layers(chain[-1], chain[:-1]), PreviewLayer(chain[-1], overlay.src)]
-        for overlay, chain in zip(overlays, chains, strict=True)
+        [*chain_layers(chain[-1], chain[:-1]), PreviewLayer(chain[-1], ref)]
+        for ref, chain in zip(refs, chains, strict=True)
     ]
 
 
-def _attribute_overlays(root: SvgElement) -> list[Overlay] | None:
+def _attribute_overlays(root: SvgElement) -> list[str] | None:
     """Rule 1: the ``inkflow:preview-overlays`` attribute, or None when absent."""
     declared = root.get(INKFLOW_PREVIEW_OVERLAYS)
-    if declared is None:
-        return None
-    return [Overlay(name) for name in declared.split()]
+    return declared.split() if declared is not None else None
+
+
+def _overlay_from_attribute(reference: str) -> Overlay:
+    """An SVG attribute has only strings, in which a path is told by its slash."""
+    if names_layout(reference):
+        return Overlay(reference.removesuffix(".svg"))
+    path = Path(reference)
+    return Overlay(path if path.suffix else path.with_suffix(".svg"))
 
 
 def _unanimous_overlays(
@@ -238,7 +253,9 @@ def resolve_overlay_preview(
     """
     declared = _attribute_overlays(root if root is not None else parse_svg_file(path))
     if declared is not None:
-        return _overlay_layers(declared, path.parent, ctx), PreviewRule.ATTRIBUTE
+        overlays = [_overlay_from_attribute(reference) for reference in declared]
+        layers = _overlay_layers(overlays, path.parent, ctx, declared)
+        return layers, PreviewRule.ATTRIBUTE
     if ctx.deck is None or ctx.project_dir is None:
         return [], PreviewRule.NO_DECK
     if is_overlay_file(path, ctx):

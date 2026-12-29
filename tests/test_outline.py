@@ -31,7 +31,9 @@ _ZONED_SVG = textwrap.dedent("""\
 """)
 
 _DECK_PY = textwrap.dedent("""\
-    from inkflow import Deck, Inline, Slide, transitions
+    from pathlib import Path
+
+    from inkflow import Deck, Slide, transitions
     from inkflow.animations import FadeIn, Frame
 
     def main():
@@ -40,12 +42,12 @@ _DECK_PY = textwrap.dedent("""\
             slides=[
                 Slide(
                     "intro",
-                    svg="slides/zoned.svg",
-                    md="slides/intro.md",
+                    svg=Path("slides/zoned.svg"),
+                    md=Path("slides/intro.md"),
                     transition=transitions.Push(),
                     animations=[FadeIn("box"), Frame()],
                 ),
-                Slide("later", svg="content", visible=False, notes=Inline("hi")),
+                Slide("later", svg="content", visible=False, notes="hi"),
                 Slide("missing"),
             ],
         )
@@ -132,13 +134,13 @@ class TestVisibleSlide:
         assert (fade.type, fade.element, fade.trigger) == ("FadeIn", "box", "on-click")
         assert frame.element is None
         assert fade.defined_at is not None
-        assert (fade.defined_at.path, fade.defined_at.line) == ("deck.py", 13)
+        assert (fade.defined_at.path, fade.defined_at.line) == ("deck.py", 15)
 
     def test_location(self, outline: DeckOutline) -> None:
         slide = _slide(outline, 0)
 
         assert slide.defined_at is not None
-        assert (slide.defined_at.line, slide.defined_at.end_line) == (8, 14)
+        assert (slide.defined_at.line, slide.defined_at.end_line) == (10, 16)
 
 
 class TestHiddenAndBrokenSlides:
@@ -178,12 +180,16 @@ class TestHiddenAndBrokenSlides:
         assert slide.number == 2
 
     def test_missing_md_and_notes_are_errors(self, tmp_path: Path) -> None:
-        deck = Deck(slides=[Slide("a", svg="content", md="gone.md", notes="lost.md")])
+        deck = Deck(
+            slides=[
+                Slide("a", svg="content", md=Path("gone.md"), notes=Path("lost.md"))
+            ]
+        )
         slide = build_outline(deck, tmp_path, tmp_path / "deck.py").slides[0]
 
         assert slide.md == ContentRef(ContentKind.FILE, "gone.md")
         assert slide.notes == ContentRef(ContentKind.FILE, "lost.md")
         assert slide.errors == [
-            "md file not found: 'gone.md'",
-            "notes file not found: 'lost.md'",
+            "md file not found: gone.md",
+            "notes file not found: lost.md",
         ]

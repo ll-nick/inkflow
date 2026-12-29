@@ -9,7 +9,7 @@ project-local SVG. That is the point: chrome now attaches to a deck that would
 otherwise be pure Markdown, without a wrapper layout per layout.
 """
 
-from inkflow import Deck, Inline, Overlay, Slide, animations, transitions
+from inkflow import Deck, Overlay, Slide, animations, transitions
 
 DECK_CHROME = """
 Both overlays apply. The footer brings the accent rule with it, inherited from
@@ -46,7 +46,7 @@ def _slide(name: str, title: str, body: str, **kwargs: object) -> Slide:
     return Slide(
         name,
         svg="builtin:content",
-        zones={"title": f"# {title}", "content": Inline(body)},
+        zones={"title": f"# {title}", "content": body},
         **kwargs,  # pyright: ignore[reportArgumentType]
     )
 
@@ -72,7 +72,7 @@ def main() -> Deck:
                 svg="builtin:content",
                 zones={
                     "title": "# Content in an overlay zone",
-                    "content": Inline(OVERLAY_ZONE),
+                    "content": OVERLAY_ZONE,
                     "footer-note": "filled from the deck",
                 },
             ),

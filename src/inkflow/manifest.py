@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import TypeAlias
 
 from inkflow.animations import Cue
@@ -18,38 +19,13 @@ from inkflow.provenance import SourceTracked
 from inkflow.themes import Builtin, Theme
 from inkflow.transitions import Transition
 
-# ── Content marker ────────────────────────────────────────────────────────────
-
-
-class Inline(str):
-    """Marks a string as literal content rather than a file path.
-
-    Fields typed as ``Content`` interpret a bare ``str`` as a file path to read.
-    Wrapping the value in ``Inline(...)`` signals that the string itself is the
-    content — rendered as Markdown for ``notes``/``md``, or used as CSS for
-    ``style``/``extra_style``.
-
-    ``Inline`` subclasses ``str``, so ``isinstance(Inline("x"), str)`` is ``True``
-    and it compares equal to its content. The distinction only matters at pipeline
-    resolution time.
-
-    ```python
-    Slide("diagram", notes=Inline("Talk through the diagram."))
-    Slide("quick", svg="content", md=Inline("# Quick slide\\n\\nNo .md file needed."))
-    Deck(style=Inline("rect { fill: red; }"))
-    ```
-    """
-
-
-Content: TypeAlias = "str | Inline | None"
-"""A field that accepts either a file path or literal content.
-
-A bare ``str`` is treated as a path to read; an ``Inline`` value is used
-verbatim. ``None`` means "nothing". Used by ``Slide.md``, ``Slide.notes``,
-``Slide.extra_style``, and ``Deck.style``.
-"""
-
 # ── Content types ─────────────────────────────────────────────────────────────
+
+Content: TypeAlias = Path | str | None
+"""Text for a slide or deck: a ``Path`` is a file to read, relative to ``deck.py``, and
+a ``str`` is the text itself. ``None`` means "not set". Used by ``Slide.md``,
+``Slide.notes``, ``Slide.extra_style``, and ``Deck.style``.
+"""
 
 
 @dataclass
@@ -167,7 +143,8 @@ class Slide(SourceTracked):
 
     Every slide has a unique ``name``, and its files are found by it:
     ``slides/<name>.svg``, ``slides/<name>.md`` and ``notes/<name>.md``. Set ``svg``,
-    ``md`` or ``notes`` to use something else.
+    ``md`` or ``notes`` to use something else. In every field a ``Path`` is a file,
+    relative to ``deck.py``, while a string is a layout's name or the text itself.
 
     Any SVG can define named zones, and if it does, ``md``/``zones`` inject content
     into them — whether that SVG is the slide's own drawing in ``slides/`` or a
@@ -183,6 +160,9 @@ class Slide(SourceTracked):
 
     # A layout, filled with slides/agenda.md
     Slide("agenda", svg="content", zones={"media": Image("photo.jpg")})
+
+    # Other files, and text written right here
+    Slide("results", svg=Path("figures/plot.svg"), notes="Explain the axes.")
     ```
     """
 
@@ -190,17 +170,16 @@ class Slide(SourceTracked):
     """The slide's name, unique in the deck, hidden slides included. It finds the
     slide's files and is the target of ``slide:`` links. It cannot contain ``/``,
     ``\\`` or ``:``, or end in ``.svg`` or ``.md``."""
-    svg: str | None = None
+    svg: Path | str | None = None
     """The SVG the slide is built on. ``None`` means ``slides/<name>.svg``, which has
-    to exist. A name without a slash (``"content"``) is a layout, searched in the
+    to exist. A string (``"content"``) is the name of a layout, searched in the
     project, then the theme, then the built-in ones; prefix it with ``local:``,
-    ``theme:``, or ``builtin:`` to pin it to one of those. Anything with a slash
-    (``"figures/plot.svg"``, ``"./plot.svg"``) is a path relative to ``deck.py``."""
+    ``theme:``, or ``builtin:`` to pin it to one of those. A ``Path`` is an SVG file,
+    relative to ``deck.py``."""
     md: Content = None
     """The slide's Markdown, routed into the zones of its SVG. ``None`` means
-    ``slides/<name>.md``, if it exists. A bare ``str`` is a file path relative to
-    ``deck.py``, extension included; ``Inline("...")`` is literal content, and
-    ``Inline("")`` ignores the file."""
+    ``slides/<name>.md``, if it exists. A ``Path`` is another file, relative to
+    ``deck.py``; a string is the Markdown itself, and ``""`` ignores the file."""
     zones: dict[str, ZoneContent] = field(default_factory=dict)
     """Per-zone overrides. Keys are zone names without the ``zone-`` prefix; values
     are ``ZoneContent`` (inline Markdown ``str``, ``TextBox``, or
@@ -214,15 +193,15 @@ class Slide(SourceTracked):
     """Chrome composited on top of this slide, in paint order. ``None`` inherits the
     deck's overlays; ``[]`` opts this slide out of all chrome."""
     extra_style: Content = None
-    """CSS appended to the deck style for this slide. A bare ``str`` is a file path;
-    ``Inline(...)`` is a literal CSS string."""
+    """CSS appended to the deck style for this slide. A ``Path`` is a file, relative to
+    ``deck.py``; a string is the CSS itself."""
     title: str | None = None
     """Optional slide title. Inferred from a leading ``# heading`` or the slide's
     name when unset."""
     notes: Content = None
     """Speaker notes rendered as Markdown. ``None`` means ``notes/<name>.md``, if it
-    exists. A bare ``str`` is a file path relative to ``deck.py``; ``Inline("...")``
-    is literal content, and ``Inline("")`` ignores the file. Concatenated with any
+    exists. A ``Path`` is another file, relative to ``deck.py``; a string is the text
+    itself, and ``""`` ignores the file. Concatenated with any
     ``::notes::`` marker in the slide's Markdown."""
     visible: bool = True
     """When ``False``, the slide is excluded from the presentation entirely."""
@@ -271,8 +250,8 @@ class Deck(SourceTracked):
     mode: ColorMode | None = None
     """Dark or light color mode. ``None`` defers to the theme's ``mode``."""
     style: Content = None
-    """CSS injected into every slide. A bare ``str`` is a file path; ``Inline(...)``
-    is a literal CSS string."""
+    """CSS injected into every slide. A ``Path`` is a file, relative to ``deck.py``;
+    a string is the CSS itself."""
     font_size: int | None = None
     """Base font size for zone content, in px. ``None`` defers to the theme."""
     embed_fonts: bool = True

@@ -34,24 +34,26 @@ Each field can be set to something else:
 | Field | Default | Can be set to |
 |---|---|---|
 | `svg` | `slides/<name>.svg`, which has to exist | a [layout](../design/layouts.md#finding-a-layout-by-name) or a path |
-| `md` | `slides/<name>.md`, if it exists | a path or `Inline(...)` |
-| `notes` | `notes/<name>.md`, if it exists | a path or `Inline(...)` |
+| `md` | `slides/<name>.md`, if it exists | a path or the text itself |
+| `notes` | `notes/<name>.md`, if it exists | a path or the text itself |
 
 ```python
+from pathlib import Path
+
+from inkflow import Slide
+
 Slide("title")  # everything found by the name
 Slide("agenda", svg="content")  # the layout "content", filled with slides/agenda.md
-Slide("results", svg="figures/plot.svg", md="text/results.md")
-Slide("welcome", svg="center", md=Inline("# Hi"))
+Slide("results", svg=Path("figures/plot.svg"), md=Path("text/results.md"))
+Slide("welcome", svg="center", md="# Hi")
 ```
 
-**In `svg`, a path always contains a slash.**
-`"content"` is a layout, and so is `"title.svg"`.
-Write `"slides/title.svg"` for a drawing that another slide uses too,
-or `"./title.svg"` for a file next to `deck.py`.
+**A file is always a `Path`**, relative to `deck.py` and with its extension.
+A string is never a path: in `svg` it is the name of a layout,
+in `md` and `notes` it is the text itself.
 
-Paths are relative to `deck.py`.
-A path you write has to exist, and it wins over the file with the slide's name.
-`Inline("")` ignores that file without a replacement.
+A file you write has to exist, and it wins over the one with the slide's name.
+An empty string ignores that file without a replacement.
 
 A name is unique in the deck, hidden slides included.
 It cannot contain `/`, `\` or `:`, or end in `.svg` or `.md`.
@@ -61,7 +63,7 @@ If your files are organized differently, a small helper saves the typing:
 
 ```python
 def figure(name: str) -> Slide:
-    return Slide(name, svg=f"figures/{name}.svg")
+    return Slide(name, svg=Path(f"figures/{name}.svg"))
 ```
 
 A Markdown or notes file with a typo in its name is not an error, because both are optional.
@@ -230,22 +232,22 @@ and [`--size`](../presenting/export.md#slide-dimensions) overrides it.
 Use it for one-off tweaks.
 For anything systematic, use a [theme](../design/themes.md).
 
-A bare string is read as a **path to a CSS file**,
-so wrap literal CSS in `Inline(...)`:
+A string is the CSS itself, a `Path` is a file:
 
 ```python
-from inkflow import Inline, Slide
+from pathlib import Path
+
+from inkflow import Slide
 
 Slide(
     "title",
-    extra_style=Inline("#headline { font-size: 72px; fill: var(--inkflow-accent); }"),
+    extra_style="#headline { font-size: 72px; fill: var(--inkflow-accent); }",
 )
 
-Slide("diagram", extra_style="styles/diagram.css")  # a path, relative to deck.py
+Slide("diagram", extra_style=Path("styles/diagram.css"))  # relative to deck.py
 ```
 
-The same rule holds for `Deck(style=...)`, `Slide(md=...)` and `Slide(notes=...)`:
-a bare `str` is a path, `Inline(...)` is the content itself.
+`Deck(style=...)` takes the same two.
 
 ## Hiding a slide
 

@@ -27,7 +27,6 @@ from inkflow.logging import collect_logs
 from inkflow.manifest import (
     Deck,
     Image,
-    Inline,
     Slide,
     Video,
 )
@@ -651,7 +650,7 @@ class TestLayoutClasses:
         (tmp_path / "slides").mkdir()
         slide = tmp_path / "slides" / "plain.svg"
         slide.write_text(_PLAIN_SVG, encoding="utf-8")
-        deck = Deck(style=Inline("#box { fill: red; }"), slides=[Slide("plain")])
+        deck = Deck(style="#box { fill: red; }", slides=[Slide("plain")])
         results = process_deck(deck, tmp_path, tmp_path / "deck.py")
         assert "@scope" in results[0]["svg"]
 
@@ -749,12 +748,23 @@ class TestEditableFiles:
         layout.parent.mkdir(parents=True, exist_ok=True)
         layout.write_text(_LAYOUT_SVG, encoding="utf-8")
         deck_path = tmp_path / "deck.py"
-        deck = Deck(slides=[Slide("x", svg="layout", md=Inline("# Hello"))])
+        deck = Deck(slides=[Slide("x", svg="layout", md="# Hello")])
         results = process_deck(deck, tmp_path, deck_path)
         assert results[0]["editableFiles"] == [
             {"label": "Layout", "name": "layout.svg", "path": str(layout)},
             {"label": "Deck", "name": "deck.py", "path": str(deck_path)},
         ]
+
+    def test_styles_are_read_from_paths(self, tmp_path: Path) -> None:
+        (tmp_path / "slides").mkdir()
+        (tmp_path / "slides" / "a.svg").write_text(_PLAIN_SVG, encoding="utf-8")
+        (tmp_path / "deck.css").write_text(".deck-rule {}", encoding="utf-8")
+        (tmp_path / "slide.css").write_text(".slide-rule {}", encoding="utf-8")
+        slide = Slide("a", extra_style=Path("slide.css"))
+        deck = Deck(slides=[slide], style=Path("deck.css"))
+        (result,) = process_deck(deck, tmp_path, tmp_path / "deck.py")
+        assert ".deck-rule" in result["svg"]
+        assert ".slide-rule" in result["svg"]
 
     def test_notes_found_by_the_name(self, tmp_path: Path) -> None:
         svg_path = tmp_path / "slides" / "01-my-topic.svg"
@@ -777,7 +787,7 @@ class TestEditableFiles:
         notes_path = tmp_path / "slides" / "plain-notes.md"
         notes_path.write_text("Speak slowly.", encoding="utf-8")
         deck_path = tmp_path / "deck.py"
-        deck = Deck(slides=[Slide("plain", notes="slides/plain-notes.md")])
+        deck = Deck(slides=[Slide("plain", notes=Path("slides/plain-notes.md"))])
         results = process_deck(deck, tmp_path, deck_path)
         assert results[0]["editableFiles"] == [
             {"label": "Layout", "name": "plain.svg", "path": str(slide_path)},
@@ -799,7 +809,9 @@ class TestEditableFiles:
         notes_path.write_text("Notes.", encoding="utf-8")
         deck_path = tmp_path / "deck.py"
         deck = Deck(
-            slides=[Slide("content", svg="layout", notes="slides/content-notes.md")]
+            slides=[
+                Slide("content", svg="layout", notes=Path("slides/content-notes.md"))
+            ]
         )
         results = process_deck(deck, tmp_path, deck_path)
         assert results[0]["editableFiles"] == [
@@ -892,8 +904,8 @@ class TestParseMarkdownOnce:
         monkeypatch.setattr("inkflow.pipeline.parse_markdown_zones", counting)
         deck = Deck(
             slides=[
-                Slide("a", md=Inline("# A\n\nbody")),
-                Slide("b", md=Inline("# B\n\nbody")),
+                Slide("a", md="# A\n\nbody"),
+                Slide("b", md="# B\n\nbody"),
             ]
         )
         process_deck(deck, tmp_path, tmp_path / "deck.py")

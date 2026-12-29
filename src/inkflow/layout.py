@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import importlib.resources
+import os
 from collections.abc import Sequence
 from copy import deepcopy
 from dataclasses import dataclass
@@ -181,6 +182,44 @@ def resolve_parent_path(
     )
 
 
+def reference_text(reference: Path | str) -> str:
+    """The reference as text, for markers and output."""
+    return reference.as_posix() if isinstance(reference, Path) else reference
+
+
+def resolve_reference(
+    reference: Path | str,
+    base_dir: Path,
+    project_root: Path | None,
+    theme: Theme | None,
+    kind: AssetKind = AssetKind.LAYOUT,
+) -> Path:
+    """Resolve what ``deck.py`` gives for an SVG: a `Path` is a file, a string a name.
+
+    Raises `ValueError` if there is no such file, or if a string is a path.
+    """
+    if isinstance(reference, Path):
+        path = Path(os.path.normpath(base_dir / reference))
+        if path.is_file():
+            return path
+        with_extension = Path(f"{reference.as_posix()}.svg")
+        found = (base_dir / with_extension).is_file()
+        hint = f'. Write Path("{with_extension.as_posix()}")' if found else ""
+        raise ValueError(f"SVG not found: {reference.as_posix()}{hint}")
+    if not names_layout(reference):
+        raise ValueError(
+            f"{kind.singular} {reference!r}: a string is a name, not a path. "
+            + f'For a file write Path("{reference}")'
+        )
+    if reference.endswith(".svg"):
+        raise ValueError(
+            f"{kind.singular} {reference!r}: a name has no extension. "
+            + f'Write "{reference.removesuffix(".svg")}", '
+            + 'or for a file Path("...")'
+        )
+    return resolve_parent_path(reference, base_dir, project_root, theme, kind)
+
+
 # ── Chain resolution ──────────────────────────────────────────────────────────
 
 
@@ -231,7 +270,7 @@ class PreviewLayer(NamedTuple):
 
     ``ref`` is recorded in the marker attribute and compared on the next sync, so
     it has to be the authored reference (an ``inkflow:parent`` value, an
-    ``inkflow:preview`` backdrop, or an ``Overlay.src``) rather than a path.
+    ``inkflow:preview`` backdrop, or an ``Overlay.src``), not the resolved path.
     """
 
     path: Path

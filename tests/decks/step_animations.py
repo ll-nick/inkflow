@@ -24,17 +24,9 @@ served (and its ``--anim-intensity`` param scales the glow).
 """
 
 from dataclasses import dataclass
+from pathlib import Path
 
-from inkflow import (
-    Deck,
-    Direction,
-    Easing,
-    Inline,
-    Slide,
-    Trigger,
-    animations,
-    transitions,
-)
+from inkflow import Deck, Direction, Easing, Slide, Trigger, animations, transitions
 
 
 @dataclass
@@ -48,7 +40,7 @@ class Glow(animations.Enter):
 # (camel_to_kebab of Glow) and substitutes the cue's own params for any
 # `var(--anim-*)` token — including the custom `--anim-intensity`. Element fades in
 # and gains a glow scaled by intensity.
-GLOW_CSS = Inline("""
+GLOW_CSS = """
 @keyframes anim-glow {
     from {
         opacity: 0;
@@ -59,10 +51,10 @@ GLOW_CSS = Inline("""
         text-shadow: 0 0 calc(10px * var(--anim-intensity)) var(--accent);
     }
 }
-""")
+"""
 
 
-REVEALS = Inline("""\
+REVEALS = """\
 # Reveals
 
 ::steps duration=1.4::
@@ -81,7 +73,7 @@ Fades in together with the bounce (shares its step).
 
 ::step type=Glow intensity=5 duration=1.4::
 Custom deck-defined type, resolved by name.
-""")
+"""
 
 
 def main() -> Deck:
@@ -93,7 +85,7 @@ def main() -> Deck:
             Slide("reveals", svg="content", md=REVEALS),
             Slide(
                 "builtins",
-                svg="slides/anim-targets.svg",
+                svg=Path("slides/anim-targets.svg"),
                 # Every built-in once, slowed and exaggerated for eyeballing forward
                 # and reverse. Default ON_CLICK trigger -> one per click. FadeIn uses an
                 # explicit Easing to exercise the value object.
@@ -128,7 +120,7 @@ def main() -> Deck:
             # (ON_CLICK after the reveals), badge-b is pinned to step 5.
             Slide(
                 "mixed",
-                md=Inline(
+                md=(
                     "::steps::\n"
                     + "- reveal one (step 1)\n"
                     + "- reveal two (step 2)\n"

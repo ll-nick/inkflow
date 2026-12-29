@@ -214,10 +214,10 @@ class TestNew:
             ("slides/new.svg", 'Slide("new")'),
             ("layouts/wide.svg", 'Slide("<name>", svg="wide")'),
             ("overlays/footer.svg", 'Overlay("footer")'),
-            ("figures/plot.svg", 'Slide("plot", svg="figures/plot.svg")'),
-            ("slides/part/new.svg", 'Slide("new", svg="slides/part/new.svg")'),
-            ("plot.svg", 'Slide("plot", svg="./plot.svg")'),
-            ("slides/a.md.svg", 'Slide("<name>", svg="slides/a.md.svg")'),
+            ("figures/plot.svg", 'Slide("plot", svg=Path("figures/plot.svg"))'),
+            ("slides/part/new.svg", 'Slide("new", svg=Path("slides/part/new.svg"))'),
+            ("plot.svg", 'Slide("plot", svg=Path("plot.svg"))'),
+            ("slides/a.md.svg", 'Slide("<name>", svg=Path("slides/a.md.svg"))'),
         ],
     )
     def test_summary_names_the_deck_line(

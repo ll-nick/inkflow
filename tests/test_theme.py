@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from inkflow import ColorMode, Deck, Inline, Palette, Slide, Theme, Typography, sync
+from inkflow import ColorMode, Deck, Palette, Slide, Theme, Typography, sync
 from inkflow.outline import build_outline
 from inkflow.slides import find_svg
 from inkflow.themes import (
@@ -149,9 +149,9 @@ def test_theme_layouts_are_found_outside_the_build_too(
     )
     theme = dir_theme(tmp_path / "theme")
     slides = [
-        Slide("a", svg="theme:wide", md=Inline("Hi")),
-        Slide("b", svg="wide", md=Inline("Hi")),
-        Slide("own", md=Inline("Hi")),
+        Slide("a", svg="theme:wide", md="Hi"),
+        Slide("b", svg="wide", md="Hi"),
+        Slide("own", md="Hi"),
     ]
     deck = Deck(slides=slides, theme=theme)
 

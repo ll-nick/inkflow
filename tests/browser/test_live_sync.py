@@ -16,7 +16,7 @@ from .presenter import Key, Position, Presenter, open_presenter
 pytestmark = pytest.mark.browser
 
 _DECK = """\
-from inkflow import Deck, Inline, Slide, transitions
+from inkflow import Deck, Slide, transitions
 
 STEPS = "\\n\\n::step::\\nFirst reveal.\\n\\n::step::\\nSecond reveal.\\n"
 LINK = "\\n\\n[Back](<slide:first one>)"
@@ -26,9 +26,9 @@ def main() -> Deck:
     return Deck(
         transition=transitions.Crossfade(duration=0.5),
         slides=[
-            Slide("first one", svg="content", md=Inline("# One" + STEPS)),
-            Slide("two", svg="content", md=Inline("# Two" + STEPS)),
-            Slide("three", svg="content", md=Inline("# Three" + LINK + STEPS)),
+            Slide("first one", svg="content", md="# One" + STEPS),
+            Slide("two", svg="content", md="# Two" + STEPS),
+            Slide("three", svg="content", md="# Three" + LINK + STEPS),
         ],
     )
 """

@@ -29,6 +29,8 @@ rows specifically. Either way a confirmation toast appears bottom-right.
 Also built (not served) by ``tests/test_decks.py`` as a compilation smoke test.
 """
 
+from pathlib import Path
+
 from inkflow import Deck, Slide
 
 
@@ -40,16 +42,18 @@ def main() -> Deck:
                 svg="builtin:title",
                 zones={"title": "SVG only: Edit acts directly, no dropdown"},
             ),
-            Slide("content-file", svg="builtin:content", md="slides/edit-content.md"),
+            Slide(
+                "content-file", svg="builtin:content", md=Path("slides/edit-content.md")
+            ),
             Slide(
                 "content-and-notes",
                 svg="builtin:content",
-                md="slides/edit-content-and-notes.md",
-                notes="slides/edit-notes.md",
+                md=Path("slides/edit-content-and-notes.md"),
+                notes=Path("slides/edit-notes.md"),
             ),
             Slide(
                 "layout-with-parent",
-                svg="layouts/edit-parent-child",
+                svg=Path("layouts/edit-parent-child.svg"),
                 zones={"title": "This layout has a parent: Layout + Parent"},
             ),
         ],

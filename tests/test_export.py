@@ -87,7 +87,9 @@ return Deck(
     embed_fonts=False,
     slides=[
         Slide('s', zones={'content': '![cat](assets/cat.png)'}),
-        Slide('t', svg='slides/s.svg', zones={'content': Image('media/photo.png')}),
+        Slide(
+            't', svg=Path('slides/s.svg'), zones={'content': Image('media/photo.png')}
+        ),
     ],
 )"""
 
@@ -118,7 +120,7 @@ _NOTES_IMAGE_DECK = """\
 return Deck(
     embed_fonts=False,
     slides=[
-        Slide('s', notes='notes/s.md', zones={'content': 'hi'}),
+        Slide('s', notes=Path('notes/s.md'), zones={'content': 'hi'}),
     ],
 )"""
 
@@ -131,7 +133,7 @@ return Deck(
 _MD_FILE_DECK = """\
 return Deck(
     embed_fonts=False,
-    slides=[Slide('s', md='slides/guide.md')],
+    slides=[Slide('s', md=Path('slides/guide.md'))],
 )"""
 
 _THEME_DECK = """\
@@ -180,7 +182,8 @@ def _write_deck(project_dir: Path, body: str) -> Path:
     """Write a deck.py exposing main() -> Deck around `body`, return the deck path."""
     deck_path = project_dir / "deck.py"
     deck_path.write_text(
-        "from inkflow import Deck, Image, Slide, Video\n\n\n"
+        "from pathlib import Path\n\n"
+        + "from inkflow import Deck, Image, Slide, Video\n\n\n"
         + f"def main() -> Deck:\n{textwrap.indent(body, '    ')}\n",
         encoding="utf-8",
     )
@@ -536,7 +539,7 @@ class TestCustomTypeMarker:
             textwrap.dedent("""\
                 import gc
                 from dataclasses import dataclass
-                from inkflow import Deck, Inline, Slide, animations
+                from inkflow import Deck, Slide, animations
 
 
                 @dataclass
@@ -547,7 +550,7 @@ class TestCustomTypeMarker:
                 def main() -> Deck:
                     gc.collect()  # collect before the pipeline resolves markers
                     marker = "::content::\\n::step type=Spark intensity=4::\\nHi\\n"
-                    slide = Slide("s", md=Inline(marker))
+                    slide = Slide("s", md=marker)
                     return Deck(embed_fonts=False, slides=[slide])
             """),
             encoding="utf-8",

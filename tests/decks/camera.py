@@ -26,7 +26,9 @@ framing. The overview thumbnails show each slide's last step.
 Also built (not served) by ``tests/test_decks.py`` as a compilation smoke test.
 """
 
-from inkflow import Deck, Inline, Slide, Trigger, animations, transitions
+from pathlib import Path
+
+from inkflow import Deck, Slide, Trigger, animations, transitions
 
 
 def main() -> Deck:
@@ -35,7 +37,7 @@ def main() -> Deck:
         slides=[
             Slide(
                 "pipeline",
-                svg="slides/zoom-pipeline.svg",
+                svg=Path("slides/zoom-pipeline.svg"),
                 animations=[
                     animations.Frame("frame-ingest", Trigger.WITH_PREVIOUS, duration=0),
                     animations.Frame("frame-queue"),
@@ -47,7 +49,7 @@ def main() -> Deck:
             ),
             Slide(
                 "dive",
-                svg="slides/zoom-dive.svg",
+                svg=Path("slides/zoom-dive.svg"),
                 animations=[
                     animations.Frame("corner", Trigger.WITH_PREVIOUS, duration=1.2),
                     animations.Frame("note-a", margin=20),
@@ -56,7 +58,7 @@ def main() -> Deck:
             ),
             Slide(
                 "framing",
-                svg="slides/zoom-framing.svg",
+                svg=Path("slides/zoom-framing.svg"),
                 animations=[
                     animations.Frame("timeline", margin=20),
                     animations.Frame("column", margin=20),
@@ -69,7 +71,7 @@ def main() -> Deck:
                 "layout",
                 svg="content",
                 transition=transitions.Push(),
-                md=Inline(
+                md=(
                     "# Zones are targets too\n\n"
                     + "- the camera frames `zone-content`\n"
                     + "- which the built-in layout declares\n"
@@ -81,7 +83,7 @@ def main() -> Deck:
             ),
             Slide(
                 "morph-a",
-                svg="slides/zoom-morph-a.svg",
+                svg=Path("slides/zoom-morph-a.svg"),
                 transition=transitions.Cut(),
                 animations=[
                     animations.Frame("frame-left", Trigger.WITH_PREVIOUS, duration=0),
@@ -89,7 +91,7 @@ def main() -> Deck:
             ),
             Slide(
                 "morph-b",
-                svg="slides/zoom-morph-b.svg",
+                svg=Path("slides/zoom-morph-b.svg"),
                 transition=transitions.Morph(duration=2.0),
                 animations=[
                     animations.Frame("frame-right", Trigger.WITH_PREVIOUS, duration=0),

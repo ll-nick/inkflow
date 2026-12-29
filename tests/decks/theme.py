@@ -14,7 +14,7 @@ test.
 
 from dataclasses import replace
 
-from inkflow import ColorMode, Deck, Inline, Palette, Slide, Theme, Typography
+from inkflow import ColorMode, Deck, Palette, Slide, Theme, Typography
 
 
 class Sunset(Theme):
@@ -49,15 +49,15 @@ class Sunset(Theme):
     typography: Typography = Typography(heading_weight=700, line_height=1.5)
 
 
-_INTRO = Inline("""\
+_INTRO = """\
 # Sunset
 
 A custom `Theme` subclass — its own palette and typography, rendered on the
 **built-in layouts** and recolored through the token API alone (no layout files of
 its own).
-""")
+"""
 
-_MARKDOWN = Inline("""\
+_MARKDOWN = """\
 ## Themed markdown
 
 Every markdown element takes the theme's palette and typography:
@@ -71,7 +71,7 @@ Every markdown element takes the theme's palette and typography:
 def greet(name: str) -> str:
     return f"hello, {name}"
 ```
-""")
+"""
 
 
 def main() -> Deck:
@@ -83,7 +83,7 @@ def main() -> Deck:
             Slide(
                 "centered",
                 svg="center",
-                md=Inline("# Centered\n\nvia the `center` built-in layout"),
+                md="# Centered\n\nvia the `center` built-in layout",
             ),
         ],
     )

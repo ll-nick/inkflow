@@ -60,7 +60,7 @@ against `overlays/` instead of `layouts/`:
 | `"local:footer"` | `{project}/overlays/footer.svg` |
 | `"theme:footer"` | `{theme}/overlays/footer.svg` |
 | `"builtin:footer"` | A built-in overlay |
-| `"./chrome/footer.svg"` | Relative to the project directory |
+| `Path("chrome/footer.svg")` | That file, relative to `deck.py` |
 
 Layouts and overlays are separate namespaces,
 so a bare name resolves to one or the other and never both.

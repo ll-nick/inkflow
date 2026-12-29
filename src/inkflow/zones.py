@@ -197,7 +197,7 @@ def _coerce_value(tp: object, raw: str) -> object:
             return tp(raw)
         if issubclass(tp, bool):  # before int: bool is a subclass of int
             return raw.strip().lower() in ("true", "1", "yes")
-        if issubclass(tp, str):  # str, Easing, Inline — wrap verbatim
+        if issubclass(tp, str):  # str, Easing — wrap verbatim
             return tp(raw)
         if issubclass(tp, int):
             return int(raw)

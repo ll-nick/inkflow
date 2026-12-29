@@ -208,13 +208,34 @@ class TestMerged:
     def test_an_import_that_only_the_removed_slide_used_goes(
         self, tmp_path: Path
     ) -> None:
-        source = _in_main('Slide("a", md=Inline("A")),\nSlide("b"),\n').replace(
-            "Deck, Slide", "Deck, Inline, Slide", 1
-        )
+        source = _in_main(
+            'Slide("a", svg=Path("a.svg"), transition=transitions.Cut()),\n'
+            + 'Slide("b"),\n'
+        ).replace("Deck, Slide", "Deck, Slide, transitions", 1)
+        source = "from pathlib import Path\n\n" + source
 
         draft = _draft(_load(tmp_path, source)).merged(edits.Remove("a"))
 
         assert draft.module.source == _in_main('Slide("b"),\n')
+
+    def test_a_deck_that_imports_the_whole_package(self, tmp_path: Path) -> None:
+        def source(slides: str, path_import: str = "") -> str:
+            return (
+                path_import
+                + "import inkflow\n\n\n"
+                + "def main() -> inkflow.Deck:\n"
+                + "    return inkflow.Deck(\n        slides=[\n"
+                + textwrap.indent(slides, " " * 12)
+                + "        ],\n    )\n"
+            )
+
+        before = source(
+            'inkflow.Slide("a", svg=Path("a.svg")),\ninkflow.Slide("b"),\n',
+            "from pathlib import Path\n\n",
+        )
+        draft = _draft(_load(tmp_path, before)).merged(edits.Remove("a"))
+
+        assert draft.module.source == source('inkflow.Slide("b"),\n')
 
     def test_a_move_stays_above_the_next_heading(self, tmp_path: Path) -> None:
         source = _in_main('Slide("a"),\n\n# Part 2\n\nSlide("b"),\nSlide("c"),\n')

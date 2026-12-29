@@ -307,9 +307,7 @@ def _deck_line(label: str) -> str:
         return f'Slide("<name>", svg="{path.stem}")'
     if folder == AssetKind.OVERLAY:
         return f'Overlay("{path.stem}")'
-    # Without a slash it would be the name of a layout.
-    svg = label if "/" in label else f"./{label}"
-    return f'Slide("{name}", svg="{svg}")'
+    return f'Slide("{name}", svg=Path("{label}"))'
 
 
 _CANVAS = {"viewBox": "0 0 1920 1080", "width": "1920", "height": "1080"}

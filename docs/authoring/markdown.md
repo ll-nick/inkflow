@@ -15,8 +15,8 @@ def main() -> Deck:
 ```
 
 This slide uses `slides/intro.md`.
-To use another file, write its path relative to `deck.py`, such as `md="text/intro.md"`.
-`md=Inline("# Title\n\nBody")` passes Markdown directly instead of reading a file.
+To use another file, write its path relative to `deck.py`, such as `md=Path("text/intro.md")`.
+A string, such as `md="# Title\n\nBody"`, is the Markdown itself.
 
 Here `"content"` happens to be a [built-in layout](../design/layouts.md#built-in-layouts),
 but Markdown does not require one.
@@ -184,13 +184,15 @@ which is found by the slide's name.
 `notes=` in `deck.py` replaces that file:
 
 ```python
-from inkflow import Inline, Slide
+from pathlib import Path
 
-Slide("title", notes=Inline("Remember to greet the audience."))
-Slide("bullets", svg="content", notes="notes/shared.md")
+from inkflow import Slide
+
+Slide("title", notes="Remember to greet the audience.")
+Slide("bullets", svg="content", notes=Path("notes/shared.md"))
 ```
 
-A bare `str` is a path, `Inline(...)` is the text itself.
+A `Path` is a file, a string is the text itself.
 In every case the content is rendered as Markdown.
 When a slide also has a `::notes::` marker, the two are concatenated,
 with the marker's text last.

@@ -17,7 +17,6 @@ from inkflow import (
     Direction,
     Easing,
     Image,
-    Inline,
     Slide,
     Theme,
     Trigger,
@@ -105,18 +104,18 @@ class TestLayout:
         )
 
     def test_a_multi_line_string_stays_inside_its_call(self) -> None:
-        deck = Deck(slides=[Slide("a", md=Inline("# Title\n\nBody\n"))])
+        deck = Deck(slides=[Slide("a", md="# Title\n\nBody\n")])
 
         assert _source(deck) == (
             "return Deck(\n"
             "    slides=[\n"
             "        Slide(\n"
             '            "a",\n'
-            '            md=Inline("""\\\n'
+            '            md="""\\\n'
             "# Title\n"
             "\n"
             "Body\n"
-            '"""),\n'
+            '""",\n'
             "        )\n"
             "    ]\n"
             ")\n"
@@ -175,7 +174,15 @@ class TestValues:
         ],
     )
     def test_strings(self, text: str) -> None:
-        _ = _render(Deck(slides=[Slide("a", title=text, notes=Inline(text))]))
+        _ = _render(Deck(slides=[Slide("a", title=text, notes=text)]))
+
+    def test_a_path_is_written_with_its_import(self) -> None:
+        deck = Deck(slides=[Slide("a", md=Path("text/a.md"))])
+
+        assert 'Slide("a", md=Path("text/a.md"))' in _source(deck)
+        assert Import("pathlib", "Path") in _render(deck).imports
+        for other in ("text/a.md", Path("text/b.md")):
+            assert structure(deck) != structure(Deck(slides=[Slide("a", md=other)]))
 
     def test_easings_and_triggers(self) -> None:
         cues: list[animations.Cue] = [

@@ -175,16 +175,17 @@ See [theme colors in the editor](../authoring/inkscape.md#theme-colors-in-the-ed
 ## Per-deck and per-slide CSS
 
 Beyond the theme you can inject CSS at two levels.
-A bare string is read as a **path to a CSS file**,
-so wrap literal CSS in `Inline(...)`:
+A string is the CSS itself, a `Path` is a file:
 
 ```python
-from inkflow import Deck, Inline, Slide
+from pathlib import Path
 
-Deck(style=Inline('text { font-family: "Inter", sans-serif; }'))  # every slide
-Slide("title", extra_style=Inline("#headline { fill: hotpink; }"))  # one slide
+from inkflow import Deck, Slide
 
-Deck(style="styles/deck.css")  # or point at a file, relative to deck.py
+Deck(style='text { font-family: "Inter", sans-serif; }')  # every slide
+Slide("title", extra_style="#headline { fill: hotpink; }")  # one slide
+
+Deck(style=Path("styles/deck.css"))  # relative to deck.py
 ```
 
 Slide style beats deck style, which beats the theme.

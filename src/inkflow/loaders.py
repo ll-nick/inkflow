@@ -4,14 +4,14 @@ import importlib.resources
 from dataclasses import dataclass
 from pathlib import Path
 
-from inkflow.manifest import Content, Deck, Inline
+from inkflow.manifest import Content, Deck
 from inkflow.themes import Builtin, Theme
 
 
 @dataclass(frozen=True)
 class LoadedText:
-    """Text plus the file it was written in, or ``None`` when it came from a
-    literal ``Inline(...)`` in ``deck.py``.
+    """Text plus the file it was written in, or ``None`` when it was
+    written in ``deck.py`` itself.
 
     The path is what lets a relative asset reference inside the text resolve
     against its own file, so it must not be dropped on the way back.
@@ -76,11 +76,6 @@ def load_deck_scripts(deck: Deck | None, project_dir: Path | None) -> str:
 
 def load_style(style: Content, project_dir: Path) -> str:
     """Resolve a Content style field to a raw CSS string."""
-    if not style:
-        return ""
-    if isinstance(style, Inline):
-        return str(style)
-    resolved = Path(str(style))
-    if not resolved.is_absolute():
-        resolved = project_dir / resolved
-    return resolved.read_text(encoding="utf-8")
+    if isinstance(style, Path):
+        return (project_dir / style).read_text(encoding="utf-8")
+    return style or ""

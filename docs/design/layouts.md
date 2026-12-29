@@ -144,7 +144,8 @@ A prefix skips the search:
 | `"builtin:content"` | The built-in layout |
 | `"./relative/path.svg"` | Relative to the current SVG file |
 
-`svg=` on a slide has the same grammar, with paths relative to `deck.py`.
+`svg=` on a slide takes the same names, with or without a prefix.
+A path is a `Path` there, relative to `deck.py`: `svg=Path("figures/plot.svg")`.
 
 To see what is available in your project right now:
 
@@ -268,7 +269,7 @@ To drop an inherited element from a single slide, style it away.
 The CSS is already scoped to that slide:
 
 ```python
-Slide("intro", svg="content", extra_style=Inline("#logo { display: none }"))
+Slide("intro", svg="content", extra_style="#logo { display: none }")
 ```
 
 ## Layouts within a theme

@@ -3,6 +3,8 @@ from __future__ import annotations
 import textwrap
 from pathlib import Path
 
+import pytest
+
 from inkflow import sync
 from inkflow.layout import PreviewLayer
 from inkflow.manifest import Deck, Slide
@@ -133,7 +135,7 @@ class TestOverlayRules:
         # Parked outside the convention, so only the deck reference identifies it.
         _project(tmp_path)
         chrome = _svg(tmp_path / "chrome" / "badge.svg")
-        deck = Deck(slides=[Slide("01")], overlays=[Overlay("./chrome/badge")])
+        deck = Deck(slides=[Slide("01")], overlays=[Overlay(Path("chrome/badge.svg"))])
         _, rule = sync.resolve_overlay_preview(chrome, _ctx(tmp_path, deck))
         assert rule is PreviewRule.OVERLAY_FILE
 
@@ -151,6 +153,19 @@ class TestOverlayRules:
         layers, rule = sync.resolve_overlay_preview(pinned, ctx)
         assert rule is PreviewRule.ATTRIBUTE
         assert _overlay_refs(layers) == ["../overlays/footer"]
+
+    @pytest.mark.parametrize("reference", ["footer.svg", "./../overlays/footer.svg"])
+    def test_the_attribute_is_recorded_as_written(
+        self, tmp_path: Path, reference: str
+    ) -> None:
+        _project(tmp_path)
+        slide = _svg(
+            tmp_path / "slides" / "01.svg",
+            attrs=f'inkflow:preview-overlays="{reference}"',
+        )
+        deck = Deck(slides=[Slide("01")])
+        layers, _ = sync.resolve_overlay_preview(slide, _ctx(tmp_path, deck))
+        assert _overlay_refs(layers) == [reference]
 
 
 class TestBackdrop:

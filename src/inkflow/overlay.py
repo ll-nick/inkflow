@@ -10,6 +10,7 @@ layout per layout, which multiplies and cannot be kept in sync.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import Path
 
 from inkflow.provenance import SourceTracked
 
@@ -38,9 +39,9 @@ class Overlay(SourceTracked):
     That is how a shared brand bar is extended per deck without duplicating it.
     """
 
-    src: str
-    """Reference to the overlay SVG. A bare name (e.g. ``"footer"``) is searched
-    project ``overlays/`` → theme ``overlays/`` → built-in ``overlays/``; prefix with
-    ``local:``, ``theme:``, or ``builtin:`` to pin one, or use a relative or absolute
-    path. Layouts and overlays are separate namespaces, so a bare name never resolves
-    to a layout."""
+    src: Path | str
+    """The overlay SVG. A string (e.g. ``"footer"``) is a name, searched in project
+    ``overlays/`` → theme ``overlays/`` → built-in ``overlays/``; prefix it with
+    ``local:``, ``theme:``, or ``builtin:`` to pin one. A ``Path`` is an SVG file,
+    relative to ``deck.py``. Layouts and overlays are separate namespaces, so a name
+    never resolves to a layout."""

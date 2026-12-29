@@ -4,7 +4,8 @@ from pathlib import Path
 
 import pytest
 
-from inkflow.manifest import Deck, Inline, Slide
+from inkflow.loaders import LoadedText, load_style
+from inkflow.manifest import Deck, Slide
 from inkflow.slides import (
     SlideFileError,
     find_md,
@@ -42,35 +43,74 @@ class TestFindSvg:
         layout = _write(tmp_path / "layouts" / "wide.svg")
         assert find_svg(Slide("a", svg="wide"), tmp_path) == layout
 
-    @pytest.mark.parametrize("svg", ["figures/plot.svg", "./figures/plot.svg"])
+    @pytest.mark.parametrize("svg", ["figures/plot.svg", "title.svg"])
     def test_a_path_is_relative_to_the_project(self, tmp_path: Path, svg: str) -> None:
-        _ = _write(tmp_path / "slides" / "a.svg")
-        expected = _write(tmp_path / "figures" / "plot.svg")
-        assert find_svg(Slide("a", svg=svg), tmp_path) == expected
+        _ = _write(tmp_path / "layouts" / "title.svg")
+        expected = _write(tmp_path / svg)
+        assert find_svg(Slide("a", svg=Path(svg)), tmp_path) == expected
+        assert find_svg(Slide("a", svg=expected), tmp_path / "other") == expected
 
-    @pytest.mark.parametrize("svg", ["slides/b.svg", "builtin:nope", "nope"])
-    def test_a_written_svg_has_to_exist(self, tmp_path: Path, svg: str) -> None:
+    @pytest.mark.parametrize("svg", ["figures/plot.svg", "./plot.svg", "figures/plot"])
+    def test_a_path_written_as_a_string_is_explained(
+        self, tmp_path: Path, svg: str
+    ) -> None:
+        _ = _write(tmp_path / svg)
+        with pytest.raises(ValueError, match="a string is a name, not a path") as error:
+            _ = find_svg(Slide("a", svg=svg), tmp_path)
+        assert f'write Path("{svg}")' in str(error.value)
+
+    @pytest.mark.parametrize(
+        ("svg", "advice"),
+        [
+            ("content.svg", 'Write "content"'),
+            ("builtin:content.svg", 'Write "builtin:content"'),
+            ("drawn.svg", 'write svg=Path("slides/drawn.svg")'),
+            (Path("figures/plot"), 'Write Path("figures/plot.svg")'),
+        ],
+    )
+    def test_a_wrong_extension_is_explained(
+        self, tmp_path: Path, svg: Path | str, advice: str
+    ) -> None:
+        _ = _write(tmp_path / "slides" / "drawn.svg")
+        _ = _write(tmp_path / "figures" / "plot.svg")
+        with pytest.raises(ValueError, match=r"layout|not found") as error:
+            _ = find_svg(Slide("a", svg=svg), tmp_path)
+        assert advice in str(error.value)
+
+    def test_files_outside_the_project_have_a_plain_path(self, tmp_path: Path) -> None:
+        shared = _write(tmp_path / "shared" / "s.svg")
+        notes = _write(tmp_path / "shared" / "n.md", "text")
+        slide = Slide("a", svg=Path("../shared/s.svg"), notes=Path("../shared/n.md"))
+        assert find_svg(slide, tmp_path / "project") == shared
+        assert find_notes(slide, tmp_path / "project") == notes
+
+    @pytest.mark.parametrize("svg", [Path("slides/b.svg"), "builtin:nope", "nope"])
+    def test_a_written_svg_has_to_exist(self, tmp_path: Path, svg: Path | str) -> None:
         _ = _write(tmp_path / "slides" / "a.svg")
         with pytest.raises(ValueError, match="not found"):
             _ = find_svg(Slide("a", svg=svg), tmp_path)
 
     def test_a_drawing_named_like_a_layout_is_suggested(self, tmp_path: Path) -> None:
         _ = _write(tmp_path / "slides" / "drawing.svg")
-        with pytest.raises(SlideFileError, match=r'write svg="slides/drawing\.svg"'):
+        with pytest.raises(SlideFileError) as error:
             _ = find_svg(Slide("a", svg="drawing"), tmp_path)
+        assert 'write svg=Path("slides/drawing.svg")' in str(error.value)
 
     @pytest.mark.parametrize(
         ("slide", "advice"),
         [
             (Slide("content", md="agenda"), 'Slide("agenda", svg="content")'),
-            (Slide("content", md=Inline("hi")), 'Slide("<name>", svg="content")'),
+            (Slide("content", md="slides/agenda.md"), 'Slide("agenda", svg="content")'),
+            (Slide("content", md=Path("text/a.md")), 'Slide("a", svg="content")'),
+            (Slide("content", md="hi"), 'Slide("<name>", svg="content")'),
             (Slide("fact"), 'Slide("fact", svg="fact")'),
         ],
-        ids=["old-form", "inline", "own-markdown"],
+        ids=["name-of-a-file", "string-path", "path", "text", "own-markdown"],
     )
     def test_a_name_meant_as_a_layout_is_explained(
         self, tmp_path: Path, slide: Slide, advice: str
     ) -> None:
+        _ = _write(tmp_path / "slides" / "agenda.md", "# Agenda")
         _ = _write(tmp_path / "slides" / "fact.md", "# Fact")
         with pytest.raises(SlideFileError) as error:
             _ = find_svg(slide, tmp_path)
@@ -83,24 +123,12 @@ class TestUsesLayout:
         [
             (None, False),
             ("content", True),
-            ("title.svg", True),
             ("builtin:content", True),
-            ("local:part/wide", True),
-            ("./title.svg", False),
-            ("layouts/wide.svg", False),
+            (Path("title.svg"), False),
         ],
     )
-    def test_the_spelling_decides(self, svg: str | None, expected: bool) -> None:
+    def test_the_type_decides(self, svg: Path | str | None, expected: bool) -> None:
         assert uses_layout(Slide("a", svg=svg)) is expected
-
-    @pytest.mark.parametrize("svg", ["title", "title.svg", "./title.svg", "a/title"])
-    def test_agrees_with_where_the_file_is_looked_up(
-        self, tmp_path: Path, svg: str
-    ) -> None:
-        for folder in (".", "a", "layouts"):
-            _ = _write(tmp_path / folder / "title.svg")
-        found = find_svg(Slide("x", svg=svg), tmp_path)
-        assert (found.parent.name == "layouts") is uses_layout(Slide("x", svg=svg))
 
 
 class TestFindMdAndNotes:
@@ -118,14 +146,24 @@ class TestFindMdAndNotes:
         _ = _write(tmp_path / "slides" / "a.md", "text")
         _ = _write(tmp_path / "notes" / "a.md", "text")
         other = _write(tmp_path / "text" / "other.md", "text")
-        slide = Slide("a", md="text/other.md", notes="text/other.md")
+        slide = Slide("a", md=Path("text/other.md"), notes=Path("text/other.md"))
         assert find_md(slide, tmp_path) == other
         assert find_notes(slide, tmp_path) == other
 
-    def test_empty_inline_text_ignores_the_files(self, tmp_path: Path) -> None:
+    def test_a_string_is_text_even_if_a_file_has_that_name(
+        self, tmp_path: Path
+    ) -> None:
+        file = _write(tmp_path / "slides" / "b.md", "from the file")
+        name = "slides/b.md"
+        assert load_md(Slide("a", md=name), tmp_path) == LoadedText(name, None)
+        assert name in load_notes(Slide("a", notes=name), tmp_path).text
+        assert load_style(name, tmp_path) == name
+        assert load_style(Path(name), tmp_path) == file.read_text(encoding="utf-8")
+
+    def test_an_empty_string_ignores_the_files(self, tmp_path: Path) -> None:
         _ = _write(tmp_path / "slides" / "a.md", "text")
         _ = _write(tmp_path / "notes" / "a.md", "text")
-        slide = Slide("a", md=Inline(""), notes=Inline(""))
+        slide = Slide("a", md="", notes="")
         md = load_md(slide, tmp_path)
         assert md is not None
         assert md.text == ""
@@ -138,7 +176,6 @@ class TestFindMdAndNotes:
             ("b.md", "slides/b.md"),
             ("text/c", "text/c.md"),
             ("text/gone.md", None),
-            ("", None),
         ],
     )
     def test_a_written_file_has_to_exist(
@@ -148,8 +185,8 @@ class TestFindMdAndNotes:
         _ = _write(tmp_path / "slides" / "b.md", "text")
         _ = _write(tmp_path / "text" / "c.md", "text")
         with pytest.raises(SlideFileError, match="md file not found") as error:
-            _ = find_md(Slide("a", md=written), tmp_path)
-        hint = f'Write md="{advice}"' if advice else "Write"
+            _ = find_md(Slide("a", md=Path(written)), tmp_path)
+        hint = f'Write md=Path("{advice}")' if advice else "Write"
         assert (hint in str(error.value)) is (advice is not None)
 
     def test_missing_notes_are_suggested_from_the_notes_folder(
@@ -157,8 +194,8 @@ class TestFindMdAndNotes:
     ) -> None:
         _ = _write(tmp_path / "slides" / "b.md", "text")
         _ = _write(tmp_path / "notes" / "b.md", "text")
-        with pytest.raises(SlideFileError, match=r'Write notes="notes/b\.md"'):
-            _ = find_notes(Slide("a", notes="b"), tmp_path)
+        with pytest.raises(SlideFileError, match=r'Write notes=Path\("notes/b\.md"\)'):
+            _ = find_notes(Slide("a", notes=Path("b")), tmp_path)
 
 
 class TestNameErrors:
@@ -168,11 +205,11 @@ class TestNameErrors:
             ("title.svg", 'Slide("title")'),
             ("intro.md", 'Slide("intro")'),
             ("slides/title.svg", 'Slide("title")'),
-            ("figures/plot.svg", 'Slide("plot", svg="figures/plot.svg")'),
+            ("figures/plot.svg", 'Slide("plot", svg=Path("figures/plot.svg"))'),
             ("builtin:center", 'Slide("<name>", svg="builtin:center")'),
             ("part: one", 'Slide("<name>")'),
-            ("a\\b", 'Slide("b", svg="a/b")'),
-            ("./plot.svg", 'Slide("plot", svg="./plot.svg")'),
+            ("a\\b", 'Slide("b", svg=Path("a/b"))'),
+            ("./plot.svg", 'Slide("plot", svg=Path("plot.svg"))'),
             ("Title.SVG", 'Slide("Title")'),
         ],
     )
@@ -197,6 +234,7 @@ class TestNameErrors:
         assert ", hidden " in errors["a"]
 
     def test_slides_that_shared_a_layout_are_explained(self, tmp_path: Path) -> None:
+        _ = _write(tmp_path / "slides" / "a.md", "text")
         deck = Deck(slides=[Slide("content", md="a"), Slide("content", md="b")])
         assert name_errors(deck, tmp_path)["content"].endswith(
             '. \'content\' is a layout. Write Slide("a", svg="content")'
@@ -218,36 +256,34 @@ class TestLoadNotes:
 
     def test_inline_rendered_as_markdown(self, tmp_path: Path) -> None:
         result = load_notes(
-            Slide("a", notes=Inline("First paragraph.\n\nSecond paragraph.")), tmp_path
+            Slide("a", notes="First paragraph.\n\nSecond paragraph."), tmp_path
         ).text
         assert "<p>First paragraph.</p>" in result
         assert "<p>Second paragraph.</p>" in result
 
     def test_inline_markdown_formatting_applied(self, tmp_path: Path) -> None:
-        result = load_notes(
-            Slide("a", notes=Inline("Remember **this**.")), tmp_path
-        ).text
+        result = load_notes(Slide("a", notes="Remember **this**."), tmp_path).text
         assert "<strong>this</strong>" in result
 
     def test_file_path_rendered_as_markdown(self, tmp_path: Path) -> None:
         (tmp_path / "notes.md").write_text("Remember **this**.\n", encoding="utf-8")
-        result = load_notes(Slide("a", notes="notes.md"), tmp_path).text
+        result = load_notes(Slide("a", notes=Path("notes.md")), tmp_path).text
         assert "<strong>this</strong>" in result
 
     def test_any_file_rendered_as_markdown(self, tmp_path: Path) -> None:
         (tmp_path / "notes.html").write_text("# Heading\n", encoding="utf-8")
-        result = load_notes(Slide("a", notes="notes.html"), tmp_path).text
+        result = load_notes(Slide("a", notes=Path("notes.html")), tmp_path).text
         assert "Heading" in result
 
     def test_relative_path_resolved_from_project_dir(self, tmp_path: Path) -> None:
         sub = tmp_path / "notes"
         sub.mkdir()
         (sub / "slide1.md").write_text("A note.\n", encoding="utf-8")
-        result = load_notes(Slide("a", notes="notes/slide1.md"), tmp_path).text
+        result = load_notes(Slide("a", notes=Path("notes/slide1.md")), tmp_path).text
         assert "A note." in result
 
     def test_absolute_path_used_directly(self, tmp_path: Path) -> None:
         f = tmp_path / "abs.md"
         f.write_text("Absolute.\n", encoding="utf-8")
-        result = load_notes(Slide("a", notes=str(f)), tmp_path / "other").text
+        result = load_notes(Slide("a", notes=f), tmp_path / "other").text
         assert "Absolute." in result

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from pathlib import Path
+
 from inkflow.animations import Animation, Bounce, Cue, FadeIn, PlayVideo, SlideIn
 from inkflow.enums import (
     Align,
@@ -15,7 +17,6 @@ from inkflow.enums import (
 from inkflow.manifest import (
     Deck,
     Image,
-    Inline,
     Media,
     Slide,
     TextBox,
@@ -247,11 +248,11 @@ def test_deck_style_defaults_none() -> None:
 
 
 def test_deck_style_stored() -> None:
-    assert Deck(style="styles.css").style == "styles.css"
+    assert Deck(style=Path("styles.css")).style == Path("styles.css")
 
 
 def test_deck_style_inline() -> None:
-    assert Deck(style=Inline("body { color: red; }")).style == "body { color: red; }"
+    assert Deck(style="body { color: red; }").style == "body { color: red; }"
 
 
 def test_deck_font_size_defers_to_theme() -> None:
@@ -265,9 +266,9 @@ def test_deck_font_size_stored() -> None:
 
 
 def test_slide_md_field() -> None:
-    s = Slide("bullets", svg="layouts/bullets.svg", md="slides/05.md")
-    assert s.svg == "layouts/bullets.svg"
-    assert s.md == "slides/05.md"
+    s = Slide("bullets", svg=Path("layouts/bullets.svg"), md=Path("slides/05.md"))
+    assert s.svg == Path("layouts/bullets.svg")
+    assert s.md == Path("slides/05.md")
     assert s.animations == []
     assert s.transition is None
     assert s.extra_style is None
@@ -286,12 +287,6 @@ def test_slide_zones_stored() -> None:
 
 
 # ── New type tests ────────────────────────────────────────────────────────────
-
-
-def test_inline_is_str() -> None:
-    i = Inline("hello")
-    assert isinstance(i, str)
-    assert i == "hello"
 
 
 def test_direction_values() -> None:

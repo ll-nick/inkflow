@@ -62,13 +62,15 @@ A file `notes/<name>.md` with the slide's name works too,
 and the `notes=` parameter of `Slide` replaces it:
 
 ```python
-from inkflow import Inline, Slide
+from pathlib import Path
 
-Slide("diagram", notes=Inline("Walk through the diagram top to bottom."))
-Slide("results", notes="notes/shared.md")
+from inkflow import Slide
+
+Slide("diagram", notes="Walk through the diagram top to bottom.")
+Slide("results", notes=Path("notes/shared.md"))
 ```
 
-A bare `str` is a path to a file, `Inline(...)` is the text itself.
+A `Path` is a file, a string is the text itself.
 
 See [Speaker notes](../authoring/markdown.md#speaker-notes) and
 [Manifest reference](../reference/manifest.md) for details.

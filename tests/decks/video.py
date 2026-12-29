@@ -8,6 +8,8 @@ The media assets are symlinked from the demo deck
 to keep this deck self-contained and small.
 """
 
+from pathlib import Path
+
 from inkflow import (
     Deck,
     Direction,
@@ -26,7 +28,7 @@ SLOW = 3.0  # long transition so the video's behaviour mid-transition is visible
 def _slide(name: str, caption: str, video: Video, **kwargs: object) -> Slide:
     return Slide(
         name,
-        svg="slides/media.svg",
+        svg=Path("slides/media.svg"),
         zones={"caption": f"## {caption}", "media": video},
         **kwargs,  # pyright: ignore[reportArgumentType]
     )

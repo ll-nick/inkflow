@@ -25,7 +25,7 @@ from inkflow.layout import (
     AssetKind,
     resolve_chain,
     resolve_default_zone,
-    resolve_parent_path,
+    resolve_reference,
 )
 from inkflow.loaders import LoadedText, load_style
 from inkflow.logging import logger
@@ -98,7 +98,7 @@ def resolve_overlay_chains(
         raise ValueError("resolving overlays requires a project directory or base_dir")
     chains: list[list[Path]] = []
     for overlay in overlays:
-        path = resolve_parent_path(
+        path = resolve_reference(
             overlay.src, base, project_dir, theme, AssetKind.OVERLAY
         )
         ancestors = resolve_chain(path, project_dir, theme, AssetKind.OVERLAY)
@@ -641,7 +641,7 @@ def _is_project_file(path: Path, project_dir: Path) -> bool:
 
 
 def _source_for(roots: AssetRoots, path: Path | None) -> AssetSource:
-    """Asset source for loaded text: its own file, or deck.py for ``Inline``."""
+    """Asset source for loaded text: its own file, or deck.py for text written there."""
     if path is None:
         return AssetSource.for_deck(roots)
     return AssetSource.for_file(roots, path)

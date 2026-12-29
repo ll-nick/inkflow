@@ -17,9 +17,10 @@ from inkflow.layout import (
     discover_layouts,
     names_layout,
     resolve_parent_path,
+    resolve_reference,
 )
 from inkflow.loaders import LoadedText
-from inkflow.manifest import Content, Deck, Inline, Slide
+from inkflow.manifest import Content, Deck, Slide
 from inkflow.markdown import markdown_to_html
 from inkflow.provenance import written_at
 
@@ -64,18 +65,18 @@ def name_problem(name: str) -> str | None:
             "",
             ".svg",
         )
-        # `Path` drops a leading "./", without which a bare file name is a layout.
-        written = path.as_posix() if len(path.parts) > 1 else f"./{path}"
-        svg = None if is_conventional else written
+        svg = None if is_conventional else path
         return "a slide name cannot be a path" + _advice(path.stem, svg)
     if name.lower().endswith((".svg", ".md")):
         return "a slide name has no file extension" + _advice(Path(name).stem)
     return None
 
 
-def _advice(name: str, svg: str | None = None) -> str:
-    argument = f', svg="{svg}"' if svg is not None else ""
-    return f'. Write Slide("{name}"{argument})'
+def _advice(name: str, svg: Path | str | None = None) -> str:
+    if svg is None:
+        return f'. Write Slide("{name}")'
+    argument = f'Path("{svg.as_posix()}")' if isinstance(svg, Path) else f'"{svg}"'
+    return f'. Write Slide("{name}", svg={argument})'
 
 
 def name_errors(deck: Deck, project_dir: Path) -> dict[str, str]:
@@ -114,8 +115,8 @@ def _places(slides: Sequence[Slide], project_dir: Path) -> str:
 
 
 def uses_layout(slide: Slide) -> bool:
-    """Whether ``svg`` names a layout. Its spelling alone decides that."""
-    return slide.svg is not None and names_layout(slide.svg)
+    """Whether the slide is built on a layout instead of a drawing of its own."""
+    return isinstance(slide.svg, str)
 
 
 def find_svg(slide: Slide, project_dir: Path, theme: Theme | None = None) -> Path:
@@ -127,20 +128,26 @@ def find_svg(slide: Slide, project_dir: Path, theme: Theme | None = None) -> Pat
             raise SlideFileError(f"{SLIDES_FOLDER}/{path.name} not found{hint}")
         return path
     try:
-        path = resolve_parent_path(slide.svg, project_dir, project_dir, theme)
+        return resolve_reference(slide.svg, project_dir, project_dir, theme)
     except ValueError as exc:
-        if slide.svg.startswith(LAYOUT_PREFIXES):
+        if (
+            isinstance(slide.svg, Path)
+            or not names_layout(slide.svg)
+            or slide.svg.startswith(LAYOUT_PREFIXES)
+        ):
+            raise
+        in_slides = f"{SLIDES_FOLDER}/{slide.svg.removesuffix('.svg')}.svg"
+        if (project_dir / in_slides).is_file():
+            raise SlideFileError(
+                f"layout {slide.svg!r} not found. "
+                + f'For the file write svg=Path("{in_slides}")'
+            ) from exc
+        if slide.svg.endswith(".svg"):
             raise
         raise SlideFileError(_missing_layout(slide.svg, project_dir, theme)) from exc
-    if not path.is_file():
-        raise SlideFileError(f"SVG not found: {slide.svg}")
-    return path
 
 
 def _missing_layout(name: str, project_dir: Path, theme: Theme | None) -> str:
-    in_slides = f"{SLIDES_FOLDER}/{name.removesuffix('.svg')}.svg"
-    if (project_dir / in_slides).is_file():
-        return f'layout {name!r} not found. For the file write svg="{in_slides}"'
     available = sorted({path.stem for _, path in discover_layouts(project_dir, theme)})
     return f"layout {name!r} not found. Available: {', '.join(available)}"
 
@@ -154,9 +161,18 @@ def _layout_hint(slide: Slide, project_dir: Path, theme: Theme | None) -> str:
         _ = resolve_parent_path(name, project_dir, project_dir, theme)
     except ValueError:
         return ""
-    if slide.md is not None and not isinstance(slide.md, Inline):
-        new_name = Path(slide.md).stem
-    elif (project_dir / SLIDES_FOLDER / f"{name}.md").is_file():
+    md_names = {path.stem for path in (project_dir / SLIDES_FOLDER).glob("*.md")}
+    # A string can be meant as a file, which this whole mistake suggests.
+    meant = (
+        slide.md.removeprefix(f"{SLIDES_FOLDER}/").removesuffix(".md")
+        if isinstance(slide.md, str)
+        else None
+    )
+    if isinstance(slide.md, Path):
+        new_name = slide.md.stem
+    elif meant in md_names:
+        new_name = meant
+    elif name in md_names:
         new_name = name
     else:
         new_name = "<name>"
@@ -182,7 +198,7 @@ def find_notes(slide: Slide, project_dir: Path) -> Path | None:
 def _find_text(
     field: str, written: Content, name: str, folder: str, project_dir: Path
 ) -> Path | None:
-    if isinstance(written, Inline):
+    if isinstance(written, str):
         return None
     if written is None:
         path = project_dir / folder / f"{name}.md"
@@ -190,28 +206,28 @@ def _find_text(
     path = Path(os.path.normpath(project_dir / written))
     if path.is_file():
         return path
-    with_extension = f"{written.removesuffix('.md')}.md"
+    with_extension = f"{written.as_posix().removesuffix('.md')}.md"
     for candidate in (with_extension, f"{folder}/{with_extension}"):
         if (project_dir / candidate).is_file():
-            hint = f'. Write {field}="{candidate}"'
+            hint = f'. Write {field}=Path("{candidate}")'
             break
     else:
         hint = ""
-    raise SlideFileError(f"{field} file not found: {written!r}{hint}")
+    raise SlideFileError(f"{field} file not found: {written.as_posix()}{hint}")
 
 
 def load_md(slide: Slide, project_dir: Path) -> LoadedText | None:
     """The slide's raw Markdown, or None if it has none."""
-    if isinstance(slide.md, Inline):
-        return LoadedText(str(slide.md), None)
+    if isinstance(slide.md, str):
+        return LoadedText(slide.md, None)
     path = find_md(slide, project_dir)
     return LoadedText(path.read_text(encoding="utf-8"), path) if path else None
 
 
 def load_notes(slide: Slide, project_dir: Path) -> LoadedText:
     """The slide's notes as HTML. Notes are always Markdown."""
-    if isinstance(slide.notes, Inline):
-        return LoadedText(markdown_to_html(str(slide.notes)), None)
+    if isinstance(slide.notes, str):
+        return LoadedText(markdown_to_html(slide.notes), None)
     path = find_notes(slide, project_dir)
     if path is None:
         return LoadedText("", None)

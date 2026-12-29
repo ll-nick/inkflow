@@ -146,7 +146,7 @@ class AssetSource:
 
     @classmethod
     def for_deck(cls, roots: AssetRoots) -> AssetSource:
-        """References written in ``deck.py`` itself, including ``Inline`` content."""
+        """References written in ``deck.py`` itself, including text in it."""
         return cls(roots, roots.project_dir, "deck.py")
 
     def ref(self, ref: str) -> str:

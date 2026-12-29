@@ -36,9 +36,12 @@ completions, type hints and plain Python are the point of the manifest.
   Settings fall back from `Slide` (where it has them) to `Deck` to `Theme`,
   so read the deck level through `Deck.effective_*`, which includes the theme.
   An empty overlay list means none.
-  For content and optional media fields, `None` simply means nothing is set.
+  For `svg`, `md` and `notes`, `None` means the file with the slide's name.
+  For styles and optional media fields it simply means nothing is set.
 - **`Easing` and `Trigger` are `str` value objects** with presets and a constructor
   (`Easing.cubic_bezier(...)`, `Trigger.at(n)`), so magic strings never enter the API.
+- **A file is a `Path`, never a string**, in `svg`, `md`, `notes`, `style`, `extra_style` and `Overlay`.
+  `Image` and `Video` take strings because they also accept URLs, and nothing else is possible there.
 - **`Media` is the `Image | Video` union**, usable in annotations but not callable.
 - **`Overlay` has its own module** because both `themes` and `manifest` reference it.
 
