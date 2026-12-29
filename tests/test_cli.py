@@ -461,6 +461,31 @@ class TestVerify:
         assert result.exit_code == 1
 
     @pytest.mark.usefixtures("project")
+    def test_every_slide_without_its_svg_is_listed(self, runner: CliRunner) -> None:
+        Path("deck.py").write_text(
+            "from inkflow import Deck, Slide\n"
+            + "def main():\n"
+            + "    slides = [Slide('no-layout'), Slide('slides/no-file.svg')]\n"
+            + "    return Deck(slides=slides)\n",
+            encoding="utf-8",
+        )
+        result = runner.invoke(main, ["verify"])
+        assert result.exit_code == 1
+        assert "layout 'no-layout' not found" in result.output
+        assert "no-file.svg" in result.output
+
+    @pytest.mark.usefixtures("project")
+    def test_named_file_with_a_missing_layout_is_an_error(
+        self, runner: CliRunner
+    ) -> None:
+        Path("slides/01.svg").write_text(
+            _PARENTED_SVG.replace("builtin:base", "gone"), encoding="utf-8"
+        )
+        result = runner.invoke(main, ["verify", "slides/01.svg"])
+        assert result.exit_code == 1
+        assert "gone" in result.output
+
+    @pytest.mark.usefixtures("project")
     @pytest.mark.parametrize("files", [[], ["slides/01.svg"]])
     def test_duplicate_id_is_found_outside_the_checked_slides(
         self, runner: CliRunner, files: list[str]

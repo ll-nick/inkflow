@@ -11,8 +11,10 @@ from inkflow.cli._common import Project, deck_option, main
 from inkflow.enums import ColorMode
 from inkflow.ids import duplicate_id_errors
 from inkflow.logging import console
+from inkflow.manifest import Slide
 from inkflow.provenance import written_at
 from inkflow.slides import find_svg
+from inkflow.themes import Theme
 from inkflow.verify import verify_slide
 
 
@@ -56,7 +58,7 @@ def verify_cmd(
     if files:
         resolved_files = {Path(f).resolve() for f in files}
         slides = [
-            s for s in slides if find_svg(s, project_dir, theme) in resolved_files
+            s for s in slides if _is_built_on(s, resolved_files, project_dir, theme)
         ]
 
     # effective_mode, not mode: a deck that defers to its theme has mode=None, which
@@ -85,6 +87,15 @@ def verify_cmd(
 
     if has_error or (strict and has_warn):
         sys.exit(1)
+
+
+def _is_built_on(
+    slide: Slide, files: set[Path], project_dir: Path, theme: Theme
+) -> bool:
+    try:
+        return find_svg(slide, project_dir, theme) in files
+    except ValueError:
+        return False
 
 
 def _print_slide_issues(label: str, issues: list[tuple[str, str]]) -> None:

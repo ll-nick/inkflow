@@ -82,6 +82,12 @@ def slide_overlays(slide: Slide, deck_obj: Deck) -> Sequence[Overlay]:
     return slide.overlays if slide.overlays is not None else deck_obj.effective_overlays
 
 
+def _svg_files(slide: Slide, project_dir: Path, theme: Theme | None) -> list[Path]:
+    """The slide's SVG and the layouts it is built on. Raises if one is missing."""
+    base = find_svg(slide, project_dir, theme)
+    return [base, *resolve_chain(base, project_dir, theme)]
+
+
 def slides_by_file(
     deck_obj: Deck, project_dir: Path, theme: Theme | None
 ) -> dict[Path, list[Slide]]:
@@ -90,11 +96,17 @@ def slides_by_file(
     A slide backs its own ``src`` and every layout in that file's ancestor chain,
     which is what makes a shared layout ambiguous: it is backed by every slide
     using it, and those slides may disagree about chrome.
+
+    Slides whose files are missing back nothing: they must not keep a command from
+    working on the other files, or from creating the missing one.
     """
     backing: dict[Path, list[Slide]] = {}
     for slide in deck_obj.slides:
-        base = find_svg(slide, project_dir, theme)
-        for path in (base, *resolve_chain(base, project_dir, theme)):
+        try:
+            paths = _svg_files(slide, project_dir, theme)
+        except (ValueError, OSError):
+            continue
+        for path in paths:
             backing.setdefault(path.resolve(), []).append(slide)
     return backing
 
@@ -130,11 +142,17 @@ def project_files(deck_obj: Deck, project_dir: Path, theme: Theme | None) -> lis
     (which no slide *is* backed by, yet still want a backdrop and preview styles).
     Built-in and theme layouts, and anything referenced by a path outside the
     project, are left out: they are not the project's to rewrite unless named.
+
+    Raises if a slide's files are missing, so that a sweep never passes for complete.
     """
-    backing = slides_by_file(deck_obj, project_dir, theme)
+    slide_files = [
+        path.resolve()
+        for slide in deck_obj.slides
+        for path in _svg_files(slide, project_dir, theme)
+    ]
     overlays = overlay_files(deck_obj, project_dir, theme)
     found: dict[Path, None] = {}
-    for resolved in [*backing, *sorted(overlays)]:
+    for resolved in [*slide_files, *sorted(overlays)]:
         if resolved.is_relative_to(project_dir):
             found[resolved] = None
     return list(found)
