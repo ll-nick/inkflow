@@ -13,10 +13,10 @@ from inkflow.layout import (
     resolve_chain,
     resolve_default_zone,
 )
-from inkflow.loaders import load_md, resolve_content_src
-from inkflow.manifest import Inline, Media, Slide, Video
-from inkflow.pipeline import resolve_overlay_chains, resolve_slide_src
+from inkflow.manifest import Media, Slide, Video
+from inkflow.pipeline import resolve_overlay_chains
 from inkflow.provenance import written_at
+from inkflow.slides import find_md, find_notes, find_svg, load_md
 from inkflow.svg import (
     compose_overlays,
     compose_with_ancestors,
@@ -52,16 +52,12 @@ def composed_svg_ids(
 
 def _check_files(slide: Slide, project_dir: Path) -> list[Issue]:
     issues: list[Issue] = []
-    if slide.md is not None and not isinstance(slide.md, Inline):
-        md_path = resolve_content_src(slide.md, project_dir)
-        if not md_path.exists():
-            issues.append(("error", f"markdown not found: {slide.md}"))
-    if slide.notes is not None and not isinstance(slide.notes, Inline):
-        notes_path = Path(slide.notes)
-        if not notes_path.is_absolute():
-            notes_path = project_dir / notes_path
-        if not notes_path.exists():
-            issues.append(("error", f"notes file not found: {slide.notes}"))
+    md = find_md(slide, project_dir)
+    if md is not None and not md.exists():
+        issues.append(("error", f"markdown not found: {slide.md}"))
+    notes = find_notes(slide, project_dir)
+    if notes is not None and not notes.exists():
+        issues.append(("error", f"notes file not found: {slide.notes}"))
     return issues
 
 
@@ -93,7 +89,7 @@ def _check_zones(slide: Slide, project_dir: Path, zone_ids: set[str]) -> list[Is
             issues.append(("error", f"zone #{zone_full} not found in layout"))
     if slide.md is not None:
         try:
-            md = load_md(slide.md, project_dir)
+            md = load_md(slide, project_dir)
         except (FileNotFoundError, OSError):
             md = None
         if md is not None:
@@ -151,7 +147,7 @@ def _check_default_zone(
     if slide.md is None:
         return []
     try:
-        md = load_md(slide.md, project_dir)
+        md = load_md(slide, project_dir)
     except (FileNotFoundError, OSError):
         return []
     if md is None:
@@ -246,7 +242,7 @@ def verify_slide(
     live in the chrome.
     """
     try:
-        src = resolve_slide_src(slide.src, project_dir, theme)
+        src = find_svg(slide, project_dir, theme)
     except ValueError:
         return [_unresolved_src_issue(slide.src, project_dir, theme)]
     if not src.exists():

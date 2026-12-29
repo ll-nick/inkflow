@@ -33,7 +33,8 @@ from inkflow.logging import logger
 from inkflow.manifest import Deck, Slide
 from inkflow.ns import INKFLOW_PREVIEW, INKFLOW_PREVIEW_OVERLAYS
 from inkflow.overlay import Overlay
-from inkflow.pipeline import resolve_overlay_chains, resolve_slide_src
+from inkflow.pipeline import resolve_overlay_chains
+from inkflow.slides import find_svg
 from inkflow.svgio import SvgElement, parse_svg_file
 
 if TYPE_CHECKING:
@@ -92,7 +93,7 @@ def slides_by_file(
     """
     backing: dict[Path, list[Slide]] = {}
     for slide in deck_obj.slides:
-        base = resolve_slide_src(slide.src, project_dir, theme)
+        base = find_svg(slide, project_dir, theme)
         for path in (base, *resolve_chain(base, project_dir, theme)):
             backing.setdefault(path.resolve(), []).append(slide)
     return backing

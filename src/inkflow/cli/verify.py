@@ -11,8 +11,8 @@ from inkflow.cli._common import Project, deck_option, main
 from inkflow.enums import ColorMode
 from inkflow.ids import duplicate_id_errors
 from inkflow.logging import console
-from inkflow.pipeline import resolve_slide_src
 from inkflow.provenance import written_at
+from inkflow.slides import find_svg
 from inkflow.verify import verify_slide
 
 
@@ -56,9 +56,7 @@ def verify_cmd(
     if files:
         resolved_files = {Path(f).resolve() for f in files}
         slides = [
-            s
-            for s in slides
-            if resolve_slide_src(s.src, project_dir, theme) in resolved_files
+            s for s in slides if find_svg(s, project_dir, theme) in resolved_files
         ]
 
     # effective_mode, not mode: a deck that defers to its theme has mode=None, which

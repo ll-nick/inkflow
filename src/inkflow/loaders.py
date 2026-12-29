@@ -5,7 +5,6 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from inkflow.manifest import Content, Deck, Inline
-from inkflow.markdown import markdown_to_html
 from inkflow.themes import Builtin, Theme
 
 
@@ -73,47 +72,6 @@ def load_deck_scripts(deck: Deck | None, project_dir: Path | None) -> str:
 
 
 # ── Content field loaders ─────────────────────────────────────────────────────
-
-
-def resolve_content_src(src: str, project_dir: Path) -> Path:
-    """Resolve a slide Markdown content path to an absolute Path.
-
-    Bare single-part names are looked up in slides/ with a .md suffix.
-    """
-    p = Path(src)
-    if p.is_absolute():
-        return p if p.suffix else p.with_suffix(".md")
-    if len(p.parts) == 1:
-        name = p.stem if p.suffix else src
-        return project_dir / "slides" / (name + ".md")
-    if not p.suffix:
-        p = p.with_suffix(".md")
-    return (project_dir / p).resolve()
-
-
-def load_md(md: Content, project_dir: Path) -> LoadedText | None:
-    """Resolve a Content md field to raw markdown and the file it was written in."""
-    if md is None:
-        return None
-    if isinstance(md, Inline):
-        return LoadedText(str(md), None)
-    path = resolve_content_src(str(md), project_dir)
-    return LoadedText(path.read_text(encoding="utf-8"), path)
-
-
-def load_notes(notes: Content, project_dir: Path) -> LoadedText:
-    """Resolve a Content notes field to rendered HTML and the file it came from.
-
-    Notes are always Markdown.
-    """
-    if not notes:
-        return LoadedText("", None)
-    if isinstance(notes, Inline):
-        return LoadedText(markdown_to_html(str(notes)), None)
-    resolved = Path(str(notes))
-    if not resolved.is_absolute():
-        resolved = project_dir / resolved
-    return LoadedText(markdown_to_html(resolved.read_text(encoding="utf-8")), resolved)
 
 
 def load_style(style: Content, project_dir: Path) -> str:

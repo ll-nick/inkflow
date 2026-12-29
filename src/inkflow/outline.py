@@ -25,16 +25,15 @@ from inkflow.layout import (
     resolve_chain,
     resolve_default_zone,
 )
-from inkflow.loaders import load_md, resolve_content_src
 from inkflow.manifest import Content, Deck, Inline, Slide
 from inkflow.overlay import Overlay
 from inkflow.pipeline import (
     SlideSvg,
     infer_slide_title,
     resolve_overlay_chains,
-    resolve_slide_src,
 )
 from inkflow.provenance import SourceLocation, source_location
+from inkflow.slides import find_md, find_notes, find_svg, load_md
 from inkflow.sync import slide_overlays
 from inkflow.titles import resolve_deck_title
 from inkflow.transitions import Transition
@@ -227,8 +226,8 @@ class _SlideOutliner:
             src=slide.src,
             path=path,
             parents=parents,
-            md=self._content_ref(slide.md, is_markdown=True),
-            notes=self._content_ref(slide.notes, is_markdown=False),
+            md=self._content_ref(slide.md, find_md(slide, self.project_dir)),
+            notes=self._content_ref(slide.notes, find_notes(slide, self.project_dir)),
             transition=_value_outline(slide.transition),
             overlays=_overlay_srcs(slide.overlays),
             zones=zones,
@@ -241,7 +240,7 @@ class _SlideOutliner:
         self, slide: Slide, errors: list[str]
     ) -> ParsedMarkdown | None:
         try:
-            loaded = load_md(slide.md, self.project_dir)
+            loaded = load_md(slide, self.project_dir)
         except OSError as exc:
             errors.append(f"markdown not readable: {exc}")
             return None
@@ -252,7 +251,7 @@ class _SlideOutliner:
     ) -> tuple[str | None, list[str], ZonesOutline | None]:
         theme = self.deck.theme
         try:
-            src = resolve_slide_src(slide.src, self.project_dir, theme)
+            src = find_svg(slide, self.project_dir, theme)
         except ValueError as exc:
             errors.append(str(exc))
             return None, [], None
@@ -299,18 +298,12 @@ class _SlideOutliner:
         )
         return path, parents, zones
 
-    def _content_ref(self, content: Content, *, is_markdown: bool) -> ContentRef | None:
-        if content is None:
-            return None
+    def _content_ref(self, content: Content, file: Path | None) -> ContentRef | None:
         if isinstance(content, Inline):
             return ContentRef(ContentKind.INLINE, None)
-        if is_markdown:
-            resolved = resolve_content_src(content, self.project_dir)
-        else:
-            resolved = Path(content)
-            if not resolved.is_absolute():
-                resolved = self.project_dir / resolved
-        return ContentRef(ContentKind.FILE, _display_path(resolved, self.project_dir))
+        if file is None:
+            return None
+        return ContentRef(ContentKind.FILE, _display_path(file, self.project_dir))
 
     def _cue_outline(self, cue: Cue) -> CueOutline:
         return CueOutline(
