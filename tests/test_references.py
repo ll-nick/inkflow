@@ -213,6 +213,33 @@ class TestFromAttribute:
         assert not isinstance(error.value, DeckError)
 
 
+class TestStyle:
+    @pytest.mark.parametrize(
+        ("css", "path"),
+        [
+            ("styles/deck.css", "styles/deck.css"),
+            (" Deck.CSS\n", "Deck.CSS"),
+            ("styles\\deck.css", "styles/deck.css"),
+        ],
+    )
+    def test_a_forgotten_path_is_explained(self, css: str, path: str) -> None:
+        attempts: list[tuple[str, Callable[[], object]]] = [
+            ("style", lambda: Deck(style=css)),
+            ("extra_style", lambda: Slide("a", extra_style=css)),
+        ]
+        for field, attempt in attempts:
+            with pytest.raises(DeckError, match=rf"\d+: {field} ") as error:
+                _ = attempt()
+            assert str(error.value).endswith(f'write Path("{path}")')
+
+    @pytest.mark.parametrize(
+        "css", [None, "", Path("deck.css"), "a { b: c }", '@import "deck.css";']
+    )
+    def test_css_and_files_are_accepted(self, css: Path | str | None) -> None:
+        assert Deck(style=css).style == css
+        assert Slide("a", extra_style=css).extra_style == css
+
+
 class TestMedia:
     @pytest.mark.parametrize(
         "url", ["https://a.b/c.png", "http://a.b", "//a.b/c.png", "data:image/png,x"]

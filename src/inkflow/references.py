@@ -32,6 +32,7 @@ __all__ = [
     "reference_problem",
     "reference_text",
     "slide_advice",
+    "style_problem",
 ]
 
 SLIDES_FOLDER = "slides"
@@ -252,6 +253,23 @@ def reference_text(reference: ComposableSvg | Path | str) -> str:
     if isinstance(reference, ComposableSvg):
         reference = reference.src
     return reference.as_posix() if isinstance(reference, Path) else reference
+
+
+# ── Styles ────────────────────────────────────────────────────────────────────
+
+
+def style_problem(field_name: str, css: Path | str | None) -> str | None:
+    """Why ``deck.py`` cannot give this as CSS.
+
+    A path is no error in CSS. The browser would drop it without a word.
+    """
+    if not isinstance(css, str) or not css.strip().lower().endswith(".css"):
+        return None
+    path = css.strip().replace("\\", "/")
+    return (
+        f"{field_name} {css!r}: a string is the CSS itself. "
+        + f'For a file write Path("{path}")'
+    )
 
 
 # ── Media ─────────────────────────────────────────────────────────────────────

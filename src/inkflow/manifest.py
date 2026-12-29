@@ -25,6 +25,7 @@ from inkflow.references import (
     name_problem,
     overlays_problem,
     reference_problem,
+    style_problem,
 )
 from inkflow.themes import Builtin, Theme
 from inkflow.transitions import Transition
@@ -238,6 +239,7 @@ class Slide(SourceTracked):
             name_problem(self.name)
             or reference_problem(self.svg, AssetKind.LAYOUT)
             or overlays_problem(self.overlays)
+            or style_problem("extra_style", self.extra_style)
         )
         if problem is not None:
             raise DeckError(problem, self)
@@ -295,7 +297,7 @@ class Deck(SourceTracked):
     metadata. ``None`` infers a title from the project directory name."""
 
     def __post_init__(self) -> None:
-        problem = overlays_problem(self.overlays)
+        problem = overlays_problem(self.overlays) or style_problem("style", self.style)
         if problem is not None:
             raise DeckError(problem, self)
         problem = overlays_problem(self.theme.overlays)
