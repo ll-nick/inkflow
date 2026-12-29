@@ -5,8 +5,6 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TypeAlias
 
-from typing_extensions import override
-
 from inkflow.animations import Cue
 from inkflow.enums import (
     Align,
@@ -85,14 +83,6 @@ class _MediaBase(SourceTracked):
     y: float = 0.0
     """Vertical offset in pixels."""
 
-    def __post_init__(self) -> None:
-        self._refuse_empty("src", self.src)
-        self._refuse_empty("alt_src", self.alt_src)
-
-    def _refuse_empty(self, field_name: str, value: Path | str | None) -> None:
-        if value == "":
-            raise DeckError(f"{field_name} is empty. Give a file or a URL", self)
-
 
 @dataclass
 class Image(_MediaBase):
@@ -140,11 +130,6 @@ class Video(_MediaBase):
     ``fit``/``align`` crop)."""
     end: float | None = None
     """Trim-out time in seconds."""
-
-    @override
-    def __post_init__(self) -> None:
-        super().__post_init__()
-        self._refuse_empty("poster", self.poster)
 
 
 Media = Image | Video

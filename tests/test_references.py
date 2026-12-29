@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 from typing_extensions import override
 
-from inkflow import Deck, Image, Layout, Overlay, Slide, Theme, Video
+from inkflow import Deck, Layout, Overlay, Slide, Theme
 from inkflow.layout import find_named, resolve_parent_path
 from inkflow.provenance import DeckError
 from inkflow.references import (
@@ -250,12 +250,3 @@ class TestMedia:
     def test_everything_else_is_a_file(self) -> None:
         assert media_source("assets/a.png") == Path("assets/a.png")
         assert media_source(Path("a.png")) == Path("a.png")
-
-    def test_empty_sources_are_refused(self) -> None:
-        for attempt, field in (
-            (lambda: Image(""), "src"),
-            (lambda: Image("a.png", alt_src=""), "alt_src"),
-            (lambda: Video("a.mp4", poster=""), "poster"),
-        ):
-            with pytest.raises(DeckError, match=f"{field} is empty"):
-                _ = attempt()
