@@ -10,7 +10,7 @@ import pytest
 from inkflow.animations import Animation, Bounce, FadeIn, SlideIn
 from inkflow.assets import AssetRoots, AssetSource
 from inkflow.enums import Align, Direction, Easing, MediaAlign, MediaFit, VAlign
-from inkflow.manifest import Image, Media, TextBox, ZoneContent
+from inkflow.manifest import Image, Media, TextBox, Video, ZoneContent
 from inkflow.markdown import markdown_to_html
 from inkflow.steps import StepResolver
 from inkflow.zones import (
@@ -396,6 +396,20 @@ class TestBuildSlideContent:
         assert m.src == "photo.png"
         assert m.fit == "cover"
         assert m.align == "top"
+
+    def test_textbox_takes_markdown_like_a_string(self) -> None:
+        text = "Some **bold** text\n\n![](b/../a.png)"
+        result = build_slide_content(None, {"a": text, "b": TextBox(text)}).content
+        assert result["zone-a"] == result["zone-b"]
+        box = result["zone-b"]
+        assert isinstance(box, TextBox)
+        assert "<strong>bold</strong>" in (box.text or "")
+        assert 'src="a.png"' in (box.text or "")
+
+    def test_media_paths_become_references(self) -> None:
+        video = Video(Path("a.mp4"), alt_src=Path("b/../b.mp4"), poster=Path("c.png"))
+        resolved = build_slide_content(None, {"a": video}).content["zone-a"]
+        assert resolved == Video("a.mp4", alt_src="b.mp4", poster="c.png")
 
     def test_textbox_zone_preserves_alignment_fields(self) -> None:
         result = build_slide_content(

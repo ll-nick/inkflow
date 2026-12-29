@@ -272,7 +272,7 @@ _OVERLAY_DECK = textwrap.dedent("""\
     from inkflow import Deck, Overlay, Slide
 
     def main():
-        return Deck(slides=[Slide("slides/01.svg")], overlays=[Overlay("footer")])
+        return Deck(slides=[Slide("01")], overlays=[Overlay("footer")])
 """)
 
 _FOOTER_SVG = textwrap.dedent("""\
@@ -464,7 +464,7 @@ _TWO_SLIDE_DECK = textwrap.dedent("""\
     from inkflow import Deck, Slide
 
     def main():
-        return Deck(slides=[Slide("slides/01.svg"), Slide("slides/02.svg")])
+        return Deck(slides=[Slide("01"), Slide("02")])
 """)
 
 

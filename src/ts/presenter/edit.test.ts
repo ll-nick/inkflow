@@ -71,7 +71,7 @@ afterEach(() => {
 function slideWith(
     ...editableFiles: { label: string; name: string; path: string }[]
 ) {
-    return { id: "s", svg: "", title: "", notes: "", editableFiles };
+    return { name: "s", svg: "", title: "", notes: "", editableFiles };
 }
 
 test("hides the wrap entirely when there is no WS port (static export)", () => {

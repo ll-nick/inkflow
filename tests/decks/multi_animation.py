@@ -18,7 +18,7 @@ It is also built (not served) by ``tests/test_decks.py`` as a compilation smoke 
 
 from dataclasses import dataclass
 
-from inkflow import Deck, Direction, Inline, Slide, Trigger, animations, transitions
+from inkflow import Deck, Direction, Slide, Trigger, animations, transitions
 
 
 @dataclass
@@ -28,13 +28,13 @@ class Pulse(animations.Emphasis):
 
 
 # The step engine reads `@keyframes anim-pulse` (the kebab-cased type name).
-PULSE_CSS = Inline("""
+PULSE_CSS = """
 @keyframes anim-pulse {
     50% {
         filter: brightness(1.7);
     }
 }
-""")
+"""
 
 
 def main() -> Deck:
@@ -44,7 +44,6 @@ def main() -> Deck:
         slides=[
             Slide(
                 "multi",
-                id="multi",
                 # All four cues target one element. They number 1..4 (ON_CLICK), and
                 # Pulse shares step 2 with the Highlight (WITH_PREVIOUS).
                 animations=[

@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 import textwrap
 
+import pytest
 from lxml import etree
 
 from inkflow import ns
@@ -162,6 +163,19 @@ class TestSubstituteContent:
             _ZONE_SVG, {"zone-image": Image("photo.png", x=100.0)}
         )
         assert "calc(50% + 25%" in result
+
+    @pytest.mark.parametrize("dark_mode", [True, False])
+    def test_each_color_mode_shows_its_own_image(self, dark_mode: bool) -> None:
+        image = Image("main.png", alt_src="other.png")
+        root = _substitute_content_el(
+            parse_svg(_ZONE_SVG), {"zone-image": image}, dark_mode=dark_mode
+        )
+        shown = {
+            el.get("data-inkflow-theme"): el.get("src")
+            for el in root.iter("{http://www.w3.org/1999/xhtml}img")
+        }
+        mode, other = ("dark", "light") if dark_mode else ("light", "dark")
+        assert shown == {mode: "main.png", other: "other.png"}
 
     def test_missing_zone_warns_and_continues(self) -> None:
         with collect_logs(logging.WARNING) as warnings:

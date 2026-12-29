@@ -21,14 +21,12 @@ from inkflow.content import (
     substitute_zone_numbers,
 )
 from inkflow.enums import AnimationKind, ColorMode, Direction, FrameTarget, Trigger
-from inkflow.ids import duplicate_id_errors, slide_ids
 from inkflow.layout import (
-    AssetKind,
     resolve_chain,
     resolve_default_zone,
-    resolve_parent_path,
+    resolve_reference,
 )
-from inkflow.loaders import LoadedText, load_md, load_notes, load_style
+from inkflow.loaders import LoadedText, load_style
 from inkflow.logging import logger
 from inkflow.manifest import (
     Deck,
@@ -37,7 +35,8 @@ from inkflow.manifest import (
     TextBox,
     Video,
 )
-from inkflow.overlay import Overlay
+from inkflow.references import AssetKind, Overlay, as_overlays
+from inkflow.slides import find_svg, load_md, load_notes, name_errors
 from inkflow.steps import StepResolver
 from inkflow.svg import compose_overlays, compose_with_ancestors, duplicate_zone_ids
 from inkflow.svgio import SvgElement, serialize_svg
@@ -56,7 +55,7 @@ class EditableFile(TypedDict):
 
 
 class SlideData(TypedDict):
-    id: str
+    name: str
     svg: str
     title: str
     notes: str
@@ -66,39 +65,15 @@ class SlideData(TypedDict):
 # ── Path conventions ─────────────────────────────────────────────────────────
 
 
-def infer_slide_title(
-    slide: Slide, slide_id: str, parsed: ParsedMarkdown | None
-) -> str:
+def infer_slide_title(slide: Slide, parsed: ParsedMarkdown | None) -> str:
     if slide.title:
         return slide.title
     if parsed is not None:
         chunks = parsed.zones.get("title", [])
         if chunks and isinstance(chunks[0], str):
             return chunks[0].lstrip("#").strip()
-    stem = re.sub(r"^\d+-", "", slide_id)
+    stem = re.sub(r"^\d+-", "", slide.name)
     return humanize(stem)
-
-
-def resolve_slide_src(src: str, project_dir: Path, theme: Theme | None = None) -> Path:
-    """Resolve a Slide.src string to an absolute Path.
-
-    Single-part names (no directory separator, no scheme prefix) are checked
-    against slides/ first: bare names get .svg appended, names that already
-    carry an extension are tried as-is. If the slides/ candidate does not
-    exist, the 3-level layout search runs (project layouts/ → theme layouts/
-    → builtin layouts/). Everything else delegates directly to resolve_parent_path.
-    """
-    p = Path(src)
-    if (
-        not p.is_absolute()
-        and len(p.parts) == 1
-        and not src.startswith(("local:", "theme:", "builtin:", "./", "../"))
-    ):
-        name = src if p.suffix else src + ".svg"
-        slides_candidate = project_dir / "slides" / name
-        if slides_candidate.exists():
-            return slides_candidate
-    return resolve_parent_path(src, project_dir, project_dir, theme)
 
 
 def resolve_overlay_chains(
@@ -122,9 +97,7 @@ def resolve_overlay_chains(
         raise ValueError("resolving overlays requires a project directory or base_dir")
     chains: list[list[Path]] = []
     for overlay in overlays:
-        path = resolve_parent_path(
-            overlay.src, base, project_dir, theme, AssetKind.OVERLAY
-        )
+        path = resolve_reference(overlay, base, project_dir, theme)
         ancestors = resolve_chain(path, project_dir, theme, AssetKind.OVERLAY)
         chains.append([*ancestors, path])
     return chains
@@ -579,12 +552,13 @@ def process_slide(
     slide_number: int,
     parsed: ParsedMarkdown | None,
     md_source: AssetSource,
-    slide_id: str,
 ) -> tuple[str, str]:
     """Return the processed SVG string and the slide's markdown-derived notes."""
-    src = resolve_slide_src(slide.src, ctx.project_dir, ctx.theme)
+    src = find_svg(slide, ctx.project_dir, ctx.theme)
     chain = resolve_chain(src, ctx.project_dir, ctx.theme)
-    overlays = slide.overlays if slide.overlays is not None else ctx.overlays
+    overlays = (
+        as_overlays(slide.overlays) if slide.overlays is not None else ctx.overlays
+    )
     overlay_chains = resolve_overlay_chains(overlays, ctx.project_dir, ctx.theme)
 
     doc = SlideSvg.read(src, ctx.assets)
@@ -592,7 +566,7 @@ def process_slide(
     doc.compose_overlays(overlay_chains, ctx.assets)
     for zone_id in doc.duplicate_zone_ids():
         logger.warning(
-            f"{slide_id}: {zone_id} is declared more than once after composition — "
+            f"{slide.name}: {zone_id} is declared more than once after composition — "
             + "zone ids must be unique across a slide and its overlays"
         )
     doc.tag_layout(chain, overlay_chains)
@@ -666,7 +640,7 @@ def _is_project_file(path: Path, project_dir: Path) -> bool:
 
 
 def _source_for(roots: AssetRoots, path: Path | None) -> AssetSource:
-    """Asset source for loaded text: its own file, or deck.py for ``Inline``."""
+    """Asset source for loaded text: its own file, or deck.py for text written there."""
     if path is None:
         return AssetSource.for_deck(roots)
     return AssetSource.for_file(roots, path)
@@ -711,15 +685,11 @@ def _editable_files(
 
 
 def process_deck(deck: Deck, project_dir: Path, deck_path: Path) -> list[SlideData]:
-    id_errors = duplicate_id_errors(deck.slides, project_dir)
-    if id_errors:
+    errors = name_errors(deck, project_dir)
+    if errors:
         # One line, because the serve terminal shows only the last line of an error.
-        raise ValueError("; ".join(id_errors.values()))
-    visible = [
-        (slide, slide_id)
-        for slide, slide_id in zip(deck.slides, slide_ids(deck.slides), strict=True)
-        if slide.visible
-    ]
+        raise ValueError("; ".join(errors.values()))
+    visible = [slide for slide in deck.slides if slide.visible]
     assets = AssetRoots(project_dir, deck.theme.asset_dir())
     ctx = DeckContext(
         project_dir=project_dir,
@@ -732,23 +702,23 @@ def process_deck(deck: Deck, project_dir: Path, deck_path: Path) -> list[SlideDa
         total_slides=len(visible),
     )
     results: list[SlideData] = []
-    for i, (slide, slide_id) in enumerate(visible):
-        logger.debug(f"processing slide {i + 1}/{len(visible)}: {slide_id}")
-        md = load_md(slide.md, project_dir)
+    for i, slide in enumerate(visible):
+        logger.debug(f"processing slide {i + 1}/{len(visible)}: {slide.name}")
+        md = load_md(slide, project_dir)
         parsed = parse_markdown_zones(md.text) if md is not None else None
-        title = infer_slide_title(slide, slide_id, parsed)
-        loaded_notes = load_notes(slide.notes, project_dir)
+        title = infer_slide_title(slide, parsed)
+        loaded_notes = load_notes(slide, project_dir)
         explicit_notes = _source_for(assets, loaded_notes.path).html(loaded_notes.text)
         md_source = _source_for(assets, md.path if md is not None else None)
-        svg, md_notes = process_slide(slide, ctx, i + 1, parsed, md_source, slide_id)
+        svg, md_notes = process_slide(slide, ctx, i + 1, parsed, md_source)
         notes = "\n".join(filter(None, [explicit_notes, md_notes]))
 
-        svg_path = resolve_slide_src(slide.src, ctx.project_dir, ctx.theme)
+        svg_path = find_svg(slide, ctx.project_dir, ctx.theme)
         editable_files = _editable_files(ctx, svg_path, md, loaded_notes, deck_path)
 
         results.append(
             {
-                "id": slide_id,
+                "name": slide.name,
                 "svg": svg,
                 "title": title,
                 "notes": notes,

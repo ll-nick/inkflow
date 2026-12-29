@@ -2,10 +2,10 @@ from __future__ import annotations
 
 import hashlib
 import importlib.resources
+import os
 from collections.abc import Sequence
 from copy import deepcopy
 from dataclasses import dataclass
-from enum import StrEnum
 from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple
 
@@ -25,6 +25,15 @@ from inkflow.ns import (
     INKFLOW_OVERLAY_SRC,
     INKFLOW_PARENT,
 )
+from inkflow.references import (
+    AssetKind,
+    ComposableSvg,
+    Layout,
+    Namespace,
+    Overlay,
+    from_attribute,
+    reference_text,
+)
 from inkflow.svg import compose_with_ancestors, ensure_defs, with_namespaces
 from inkflow.svgio import SvgElement, parse_svg_file
 
@@ -42,25 +51,6 @@ _FIXED_ROUTING_ZONES: frozenset[str] = SLIDE_NUMBER_ZONE_IDS | {
     "zone-title",
     "zone-subtitle",
 }
-
-
-# ── Asset kinds ───────────────────────────────────────────────────────────────
-
-
-class AssetKind(StrEnum):
-    """A composable SVG asset kind, and the directory it is searched in.
-
-    Layouts and overlays share one resolution grammar but live in separate
-    namespaces, so a bare name always means one or the other and never both.
-    """
-
-    LAYOUT = "layouts"
-    OVERLAY = "overlays"
-
-    @property
-    def singular(self) -> str:
-        """The kind as a singular noun, for user-facing messages."""
-        return self.value.removesuffix("s")
 
 
 # ── Built-in theme ───────────────────────────────────────────────────────────
@@ -95,81 +85,86 @@ def resolve_parent_path(
     silently resolving to a layout, whose full-bleed background would paint over
     the whole slide.
 
-    Prefix syntaxes (bypass the search), shown for the layout kind:
-      local:foo      →  {project_root}/layouts/foo.svg   (requires project_root)
-      theme:foo      →  {theme_dir}/layouts/foo.svg      (requires theme)
-      builtin:foo    →  {builtin_theme_dir}/layouts/foo.svg
-      ./foo, ../foo  →  relative to base_dir
-      /absolute      →  literal filesystem path (OS-native: also ``C:\\...``,
-                         ``C:/...``, ``\\\\server\\share\\...`` on Windows)
-
-    Bare single-part name (no prefix, no separator):
-      Three-level search: project → theme → built-in.
-      Levels are skipped when project_root or theme is None.
-    Multi-part relative path (has /, no prefix):
-      Relative to base_dir.
+    A string with a slash is a path, relative to ``base_dir`` unless it is absolute
+    (OS-native: also ``C:\\...`` on Windows). It need not exist. Anything else is a
+    name, see `find_named`.
     """
+    reference = from_attribute(
+        parent_str, Layout if kind is AssetKind.LAYOUT else Overlay
+    )
+    if isinstance(reference.src, str):
+        return find_named(reference, project_root, theme)
+    path = reference.src
+    return path if path.is_absolute() else (base_dir / path).resolve()
 
-    def _with_svg(p: Path) -> Path:
-        return p if p.suffix else p.with_suffix(".svg")
 
-    if parent_str.startswith("local:"):
-        name = parent_str[len("local:") :]
-        if project_root is None:
-            raise ValueError(
-                f"local:{name} requires a project root. "
-                + "Use --deck to point to a project."
+def find_named(
+    reference: ComposableSvg, project_root: Path | None, theme: Theme | None
+) -> Path:
+    """The file of a layout or overlay given by name. Raises `ValueError` if none.
+
+    A pinned name (``local:``, ``theme:``, ``builtin:``) is searched only there, any
+    other in the project, then the theme, then the built-in theme. The project and the
+    theme are skipped when they are None.
+    """
+    qualified = reference.qualified_name
+    if qualified is None:
+        raise ValueError(f"{reference_text(reference)} is a file, not a name")
+    kind = reference.kind
+    roots = {
+        Namespace.LOCAL: project_root,
+        Namespace.THEME: theme.asset_dir() if theme is not None else None,
+        Namespace.BUILTIN: builtin_theme_dir(),
+    }
+    namespace, name = qualified
+    if namespace is not None:
+        root = roots[namespace]
+        if root is None:
+            needed = (
+                "a project root. Use --deck to point to a project."
+                if namespace is Namespace.LOCAL
+                else "Deck(theme=...) to be set."
             )
-        resolved = _with_svg(project_root / kind / name)
-        if not resolved.exists():
-            raise ValueError(f"local:{name} not found at {resolved}")
-        return resolved
-
-    if parent_str.startswith("theme:"):
-        name = parent_str[len("theme:") :]
-        if theme is None:
-            raise ValueError(f"theme:{name} requires Deck(theme=...) to be set.")
-        resolved = _with_svg(theme.asset_dir() / kind / name)
-        if not resolved.exists():
-            raise ValueError(f"theme:{name} not found at {resolved}")
-        return resolved
-
-    if parent_str.startswith("builtin:"):
-        name = parent_str[len("builtin:") :]
-        resolved = _with_svg(builtin_theme_dir() / kind / name)
-        if not resolved.exists():
+            raise ValueError(f"{reference.src} requires {needed}")
+        path = root / kind / f"{name}.svg"
+        if not path.exists():
             raise ValueError(
-                f"builtin:{name} not found — no built-in {kind.singular} named '{name}'"
+                f"{reference.src} not found — no built-in {kind.singular} "
+                + f"named '{name}'"
+                if namespace is Namespace.BUILTIN
+                else f"{reference.src} not found at {path}"
             )
-        return resolved
+        return path
 
-    if parent_str.startswith(("./", "../")):
-        return _with_svg((base_dir / parent_str).resolve())
-
-    if Path(parent_str).is_absolute():
-        return _with_svg(Path(parent_str))
-
-    # Multi-part relative path (has /) — relative to base_dir
-    if "/" in parent_str:
-        return _with_svg((base_dir / parent_str).resolve())
-
-    # Bare single-part name — three-level search; levels skipped when context is absent
-    name = parent_str
-    candidates: list[Path] = []
-    if project_root is not None:
-        candidates.append(_with_svg(project_root / kind / name))
-    if theme is not None:
-        candidates.append(_with_svg(theme.asset_dir() / kind / name))
-    candidates.append(_with_svg(builtin_theme_dir() / kind / name))
-
+    candidates = [
+        root / kind / f"{name}.svg" for root in roots.values() if root is not None
+    ]
     for candidate in candidates:
         if candidate.exists():
             return candidate
-
     searched = "\n".join(f"  {c}" for c in candidates)
     raise ValueError(
         f"{kind.singular.capitalize()} '{name}' not found. Searched:\n{searched}"
     )
+
+
+def resolve_reference(
+    reference: ComposableSvg | Path,
+    base_dir: Path,
+    project_root: Path | None,
+    theme: Theme | None,
+) -> Path:
+    """The SVG that ``deck.py`` refers to. Raises `ValueError` if there is none."""
+    file = reference.src if isinstance(reference, ComposableSvg) else reference
+    if isinstance(reference, ComposableSvg) and isinstance(file, str):
+        return find_named(reference, project_root, theme)
+    path = Path(os.path.normpath(base_dir / file))
+    if path.is_file():
+        return path
+    text = reference_text(file)
+    found = (base_dir / f"{text}.svg").is_file()
+    hint = f'. Write Path("{text}.svg")' if found else ""
+    raise ValueError(f"SVG not found: {text}{hint}")
 
 
 # ── Chain resolution ──────────────────────────────────────────────────────────
@@ -222,7 +217,7 @@ class PreviewLayer(NamedTuple):
 
     ``ref`` is recorded in the marker attribute and compared on the next sync, so
     it has to be the authored reference (an ``inkflow:parent`` value, an
-    ``inkflow:preview`` backdrop, or an ``Overlay.src``) rather than a path.
+    ``inkflow:preview`` backdrop, or an ``Overlay.src``), not the resolved path.
     """
 
     path: Path

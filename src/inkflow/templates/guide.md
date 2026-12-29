@@ -1,12 +1,13 @@
 # How this template works
 
 Each slide is one `Slide(...)` in `deck.py`, in order.
+Its files have the slide's name.
 This deck has three:
 
 <br>
 
 title
-: a plain SVG: `slides/title.svg`. Draw an SVG, point a `Slide` at it, done.
+: a plain SVG: `slides/title.svg`. Draw an SVG, add a `Slide` with its name, done.
 
 this slide
 : a built-in layout (`content`) with its zone filled from `slides/guide.md`.

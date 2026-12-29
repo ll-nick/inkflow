@@ -192,17 +192,26 @@ inkflow verify --strict   # exit 1 on warnings too
 **Errors** are things that will not render:
 a missing SVG, `.md`, notes file or media file,
 a zone id or animation element id that is not in the composed slide,
-an `id` that is set on two slides,
+two slides with the same name,
 an entry of [`EDITS`](slides.md#moving-and-removing-slides-with-commands) whose slide is missing or not unique (unless the list removes that slide anyway),
 or an overlay that paints an opaque full-canvas rect and would hide the deck.
+
+A mistake in `deck.py` itself, such as a slide name with a slash,
+stops every command with a message that names the line.
 
 **Warnings** are things that are probably wrong:
 animation steps that are not contiguous from 1,
 a zone id declared twice after composition,
+a layout that gets no content,
 or layout layers that are stale and need `inkflow svg sync`.
 
 Hidden slides (`visible=False`) are skipped unless you pass `--all`.
-Duplicate ids and `EDITS` are always checked across the whole deck.
+Names and `EDITS` are always checked across the whole deck.
+
+The last lines list the files in `slides/` and `notes/` that no slide uses,
+which is where a typo in a file name shows.
+They never fail the command, not even with `--strict`,
+because they can be drafts or belong to another deck in the same project.
 
 ## Keeping SVGs clean in git
 

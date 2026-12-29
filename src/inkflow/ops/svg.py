@@ -21,6 +21,7 @@ from inkflow.ops.registry import (
     register,
     register_group,
 )
+from inkflow.references import SLIDES_FOLDER, AssetKind, name_problem
 from inkflow.svgio import SvgElement, parse_svg, svg_matches_file
 
 __all__ = [
@@ -295,6 +296,20 @@ def colorize(request: SvgColorizeRequest, context: OpContext) -> ChangeSet:
     return _counted(changes, len(paths), "colorized", "no theme colors in")
 
 
+def _deck_line(label: str) -> str:
+    """What makes the deck use the SVG, given its path as `OpContext.label` gives it."""
+    path = Path(label)
+    folder = path.parent.as_posix()
+    name = path.stem if name_problem(path.stem) is None else "<name>"
+    if folder == SLIDES_FOLDER and name == path.stem:
+        return f'Slide("{name}")'
+    if folder == AssetKind.LAYOUT:
+        return f'Slide("<name>", svg="{path.stem}")'
+    if folder == AssetKind.OVERLAY:
+        return f'overlays=["{path.stem}"]'
+    return f'Slide("{name}", svg=Path("{label}"))'
+
+
 _CANVAS = {"viewBox": "0 0 1920 1080", "width": "1920", "height": "1080"}
 
 
@@ -331,5 +346,5 @@ def new(request: SvgNewRequest, context: OpContext) -> ChangeSet:
         root = with_parent(root, path, request.parent, preview)
 
     label = context.label(path)
-    summary = f'new slide {label}; add Slide("{label}") to deck.py'
+    summary = f"new file {label}; add {_deck_line(label)} to deck.py"
     return ChangeSet.from_svgs(summary, {path: root})

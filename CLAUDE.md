@@ -29,8 +29,8 @@ The package manager is pnpm.
 
 | Path | Contents | Rule file |
 |---|---|---|
-| `src/inkflow/{manifest,enums,animations,transitions,overlay,themes,edits}.py` | the deck DSL, exported from `inkflow` | `dsl.md` |
-| `src/inkflow/{pipeline,ids,content,zones,steps,markdown,svg,svgio,clean,loaders}.py` | slide SVG and Markdown to annotated SVG | `pipeline.md` |
+| `src/inkflow/{manifest,enums,animations,transitions,references,themes,edits}.py` | the deck DSL, exported from `inkflow` | `dsl.md` |
+| `src/inkflow/{pipeline,slides,content,zones,steps,markdown,svg,svgio,clean,loaders}.py` | slide SVG and Markdown to annotated SVG | `pipeline.md` |
 | `src/inkflow/{layout,sync,verify}.py`, `theme/` | layout chains, overlays, editor previews, built-in theme | `composition.md` |
 | `src/inkflow/{assets,fonts,export,chromium}.py` | asset references, font embedding, static and PDF output | `assets-and-export.md` |
 | `src/inkflow/ops/`, `cli/`, `{deck_writer,deck_merging,outline}.py` | deck and file edits, and the commands generated from them | `ops-and-cli.md` |

@@ -88,27 +88,27 @@ It refuses to scaffold into a non-empty directory unless you pass `--force`.
 The starter deck has three slides, each showing a different way to author one:
 
 1. **`slides/title.svg`** — a plain SVG you drew. No layout, no zones: draw an SVG,
-   point a `Slide` at it, done.
-2. **A built-in layout filled with Markdown** — `Slide("content", md="guide")` pulls
+   add `Slide("title")`, done.
+2. **A built-in layout filled with Markdown** — `Slide("guide", svg="content")` pulls
    `slides/guide.md` into the layout's content zone. `slides/guide.md` itself explains
    how the template works.
 3. **`slides/diagram.svg`** — your own SVG that inherits a themed background via
    `inkflow:parent`, carries its own Markdown zone (`slides/diagram.md`), and animates
    an element by its `id`. The slide is a labelled "anatomy" diagram of itself.
 
-Speaker notes for each slide live in `notes/` and show only in the presenter panel
+Speaker notes for each slide live in `notes/`, again under the slide's name, and show only in the presenter panel
 (press `p`).
 
 **Make it yours:**
 
 - Edit the text in `slides/title.svg` (open it in Inkscape) and the Markdown in
   `slides/guide.md` / `slides/diagram.md`.
-- Fill a layout zone from `deck.py` with a `TextBox` instead of Markdown:
+- Fill a layout zone from `deck.py` instead of a Markdown file:
 
   ```python
-  from inkflow import Slide, TextBox
+  from inkflow import Slide
 
-  Slide("content", zones={"title": TextBox("My Talk")})
+  Slide("welcome", svg="content", zones={"title": "My Talk"})
   ```
 
 - Draw your own shape in any slide SVG and give it an ID (in Inkscape, select it and

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import contextlib
+import re
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -8,21 +10,32 @@ from inkflow.assets import AssetRoots, AssetSource
 from inkflow.clean import clean_inkscape_tree
 from inkflow.enums import FrameTarget
 from inkflow.layout import (
+    SLIDE_NUMBER_ZONE_IDS,
     are_preview_layers_current,
-    discover_layouts,
     resolve_chain,
     resolve_default_zone,
 )
-from inkflow.loaders import load_md, resolve_content_src
-from inkflow.manifest import Inline, Media, Slide, Video
-from inkflow.pipeline import resolve_overlay_chains, resolve_slide_src
+from inkflow.manifest import Deck, Media, Slide, Video
+from inkflow.pipeline import resolve_overlay_chains
 from inkflow.provenance import written_at
+from inkflow.references import as_overlays, media_source, reference_text
+from inkflow.slides import (
+    NOTES_FOLDER,
+    SLIDES_FOLDER,
+    SlideFileError,
+    find_md,
+    find_notes,
+    find_svg,
+    load_md,
+    uses_layout,
+)
 from inkflow.svg import (
     compose_overlays,
     compose_with_ancestors,
     duplicate_zone_ids,
     is_full_canvas_fill,
 )
+from inkflow.svgio import SvgElement
 from inkflow.sync import PreviewContext, plan_preview, slide_overlays
 from inkflow.zones import build_slide_content, parse_markdown_zones
 
@@ -52,16 +65,16 @@ def composed_svg_ids(
 
 def _check_files(slide: Slide, project_dir: Path) -> list[Issue]:
     issues: list[Issue] = []
-    if slide.md is not None and not isinstance(slide.md, Inline):
-        md_path = resolve_content_src(slide.md, project_dir)
-        if not md_path.exists():
-            issues.append(("error", f"markdown not found: {slide.md}"))
-    if slide.notes is not None and not isinstance(slide.notes, Inline):
-        notes_path = Path(slide.notes)
-        if not notes_path.is_absolute():
-            notes_path = project_dir / notes_path
-        if not notes_path.exists():
-            issues.append(("error", f"notes file not found: {slide.notes}"))
+    for find in (find_md, find_notes):
+        try:
+            path = find(slide, project_dir)
+        except SlideFileError as exc:
+            issues.append(("error", str(exc)))
+            continue
+        try:
+            _ = path.read_text(encoding="utf-8") if path is not None else None
+        except (OSError, UnicodeError) as exc:
+            issues.append(("error", f"cannot read {path}: {exc}"))
     return issues
 
 
@@ -72,16 +85,10 @@ def _check_media(slide: Slide, project_dir: Path) -> list[Issue]:
             refs = [content.src, content.alt_src]
             if isinstance(content, Video):
                 refs.append(content.poster)
-            for src_field in filter(None, refs):
-                if src_field.startswith(("http://", "https://", "//")):
-                    continue
-                media_p = (
-                    Path(src_field)
-                    if Path(src_field).is_absolute()
-                    else project_dir / src_field
-                )
-                if not media_p.exists():
-                    issues.append(("error", f"media not found: {src_field}"))
+            for ref in refs:
+                source = media_source(ref) if ref is not None else None
+                if isinstance(source, Path) and not (project_dir / source).is_file():
+                    issues.append(("error", f"media not found: {source.as_posix()}"))
     return issues
 
 
@@ -91,23 +98,22 @@ def _check_zones(slide: Slide, project_dir: Path, zone_ids: set[str]) -> list[Is
         zone_full = f"zone-{zone_key}"
         if zone_full not in zone_ids:
             issues.append(("error", f"zone #{zone_full} not found in layout"))
-    if slide.md is not None:
-        try:
-            md = load_md(slide.md, project_dir)
-        except (FileNotFoundError, OSError):
-            md = None
-        if md is not None:
-            parsed = parse_markdown_zones(md.text)
-            for zone_name in parsed.zones:
-                if zone_name == "notes":
+    try:
+        md = load_md(slide, project_dir)
+    except (OSError, ValueError):
+        md = None
+    if md is not None:
+        parsed = parse_markdown_zones(md.text)
+        for zone_name in parsed.zones:
+            if zone_name == "notes":
+                continue
+            zone_full = f"zone-{zone_name}"
+            if zone_full not in zone_ids:
+                if zone_name in parsed.auto_zones:
                     continue
-                zone_full = f"zone-{zone_name}"
-                if zone_full not in zone_ids:
-                    if zone_name in parsed.auto_zones:
-                        continue
-                    issues.append(
-                        ("error", f"zone #{zone_full} (from markdown) not in layout")
-                    )
+                issues.append(
+                    ("error", f"zone #{zone_full} (from markdown) not in layout")
+                )
     return issues
 
 
@@ -148,11 +154,9 @@ def _check_default_zone(
     zone_ids: set[str],
     default_zone: str,
 ) -> list[Issue]:
-    if slide.md is None:
-        return []
     try:
-        md = load_md(slide.md, project_dir)
-    except (FileNotFoundError, OSError):
+        md = load_md(slide, project_dir)
+    except (OSError, ValueError):
         return []
     if md is None:
         return []
@@ -213,23 +217,78 @@ def _check_sync(src: Path, preview: PreviewContext) -> list[Issue]:
     return []
 
 
-def _unresolved_src_issue(src: str, project_dir: Path, theme: Theme | None) -> Issue:
-    """Author-facing issue for an unresolvable ``Slide.src``.
-
-    A bare, suffix-less name is a layout reference, so list the layouts actually
-    available across the project, theme, and built-in dirs to guide the fix.
-    """
-    p = Path(src)
-    is_layout_ref = (
-        len(p.parts) == 1
-        and not p.suffix
-        and not src.startswith(("local:", "theme:", "builtin:", "./", "../"))
+def _check_layout_content(
+    slide: Slide, project_dir: Path, layout_zones: set[str]
+) -> list[Issue]:
+    """A layout that stays empty is usually a misnamed Markdown file."""
+    if slide.svg is None or not uses_layout(slide):
+        return []
+    if slide.md is not None or slide.zones:
+        return []
+    if not layout_zones - SLIDE_NUMBER_ZONE_IDS:
+        return []
+    if find_md(slide, project_dir) is not None:
+        return []
+    message = (
+        f"layout {reference_text(slide.svg)!r} gets no content: "
+        + f"no zones are set and there is no {SLIDES_FOLDER}/{slide.name}.md"
     )
-    if not is_layout_ref:
-        return ("error", f"source not found: {src}")
-    available = sorted({lp.stem for _, lp in discover_layouts(project_dir, theme)})
-    listed = ", ".join(available) or "(none)"
-    return ("error", f"layout '{src}' not found. Available: {listed}")
+    return [("warn", message)]
+
+
+def unused_files(deck: Deck, project_dir: Path) -> dict[str, list[str]]:
+    """The names of the files in ``slides/`` and ``notes/`` that no slide uses.
+
+    A file whose name is mentioned in the deck or in a file that a slide uses counts as
+    used, because it can be an image there.
+    """
+    used: set[Path] = set()
+    for slide in deck.slides:
+        used |= _files_of(slide, deck, project_dir)
+    texts = [repr(slide) for slide in deck.slides]
+    texts += [
+        path.read_text(encoding="utf-8", errors="replace")
+        for path in used
+        if path.is_relative_to(project_dir)
+    ]
+    unused: dict[str, list[str]] = {}
+    for folder, extensions in (
+        (SLIDES_FOLDER, (".svg", ".md")),
+        (NOTES_FOLDER, (".md",)),
+    ):
+        for path in sorted((project_dir / folder).glob("*")):
+            if path.suffix not in extensions or path.resolve() in used:
+                continue
+            mention = re.compile(rf"(?<![\w.-]){re.escape(path.name)}")
+            # The regex alone takes seconds on SVGs with embedded images.
+            if not any(path.name in text and mention.search(text) for text in texts):
+                unused.setdefault(folder, []).append(path.name)
+    return unused
+
+
+def _files_of(slide: Slide, deck: Deck, project_dir: Path) -> set[Path]:
+    """The files that make up the slide, without those that are missing."""
+    files: set[Path] = set()
+    for find in (find_md, find_notes):
+        with contextlib.suppress(ValueError):
+            file = find(slide, project_dir)
+            if file is not None:
+                files.add(file.resolve())
+    with contextlib.suppress(ValueError, OSError):
+        svg = find_svg(slide, project_dir, deck.theme)
+        files.add(svg.resolve())
+        chain = resolve_chain(svg, project_dir, deck.theme)
+        files.update(path.resolve() for path in chain)
+    with contextlib.suppress(ValueError, OSError):
+        chains = resolve_overlay_chains(
+            slide_overlays(slide, deck), project_dir, deck.theme
+        )
+        files.update(path.resolve() for chain in chains for path in chain)
+    return files
+
+
+def _ids(root: SvgElement) -> set[str]:
+    return {eid for el in root.iter() if (eid := el.get("id")) is not None}
 
 
 def verify_slide(
@@ -246,18 +305,16 @@ def verify_slide(
     live in the chrome.
     """
     try:
-        src = resolve_slide_src(slide.src, project_dir, theme)
-    except ValueError:
-        return [_unresolved_src_issue(slide.src, project_dir, theme)]
-    if not src.exists():
-        return [("error", f"source not found: {src}")]
+        src = find_svg(slide, project_dir, theme)
+    except ValueError as exc:
+        return [("error", str(exc))]
 
     issues = _check_files(slide, project_dir)
 
     overlays = (
         slide_overlays(slide, preview.deck)
         if preview.deck is not None
-        else slide.overlays or []
+        else as_overlays(slide.overlays or [])
     )
     try:
         root = clean_inkscape_tree(src)
@@ -266,6 +323,7 @@ def verify_slide(
             root = compose_with_ancestors(
                 root, [clean_inkscape_tree(path) for path in chain]
             )
+        own_zones = {eid for eid in _ids(root) if eid.startswith("zone-")}
         overlay_chains = resolve_overlay_chains(overlays, project_dir, theme)
         root = compose_overlays(
             root,
@@ -276,7 +334,7 @@ def verify_slide(
     except Exception as exc:
         return [*issues, ("error", f"could not parse SVG: {exc}")]
 
-    all_ids = {eid for el in root.iter() if (eid := el.get("id")) is not None}
+    all_ids = _ids(root)
     zone_ids = {eid for eid in all_ids if eid.startswith("zone-")}
     default_zone = resolve_default_zone(root, zone_ids)
 
@@ -284,6 +342,7 @@ def verify_slide(
     issues += _check_zones(slide, project_dir, zone_ids)
     issues += _check_animations(slide, all_ids, project_dir)
     issues += _check_default_zone(slide, project_dir, zone_ids, default_zone)
+    issues += _check_layout_content(slide, project_dir, own_zones)
     issues += _check_overlays(overlay_chains)
     issues += [
         (

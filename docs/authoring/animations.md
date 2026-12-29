@@ -85,7 +85,8 @@ instead of on load, targeting the video's zone key:
 from inkflow import Slide, Video, animations
 
 Slide(
-    "media-right",
+    "demo",
+    svg="media-right",
     zones={"media": Video("assets/demo.mp4")},
     animations=[animations.PlayVideo("media")],
 )

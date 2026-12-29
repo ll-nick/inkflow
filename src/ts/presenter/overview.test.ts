@@ -90,14 +90,14 @@ beforeAll(async () => {
 beforeEach(() => {
     state.slides = [
         {
-            id: "a",
+            name: "a",
             svg: '<svg viewBox="0 0 1920 1080"><rect/></svg>',
             title: "A",
             notes: "",
             editableFiles: [],
         },
         {
-            id: "b",
+            name: "b",
             svg: '<svg viewBox="0 0 1920 1080"><rect/></svg>',
             title: "B",
             notes: "",

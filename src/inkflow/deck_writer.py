@@ -35,7 +35,7 @@ import inkflow
 from inkflow.edits import Edit, applied_by, unedited
 from inkflow.enums import Easing, Trigger
 from inkflow.logging import logger
-from inkflow.manifest import Deck, Inline
+from inkflow.manifest import Deck
 from inkflow.text import split_at, split_lines
 from inkflow.themes import Theme
 
@@ -243,6 +243,8 @@ def structure(value: object) -> object:
         return (_type_key(cls), value.name)
     if isinstance(value, str):
         return (_type_key(cls), str(value))
+    if isinstance(value, Path):
+        return (_type_key(Path), value.as_posix())
     if value is None or isinstance(value, bool):
         return (_type_key(cls), value)
     if isinstance(value, (int, float)):
@@ -311,6 +313,8 @@ class _Renderer:
             return _Atom(repr(value))
         if isinstance(value, str):
             return self._string_node(value)
+        if isinstance(value, Path):
+            return _Atom(f"{self._spell(Path)}({_string(value.as_posix())})")
         if isinstance(value, list):
             items = cast("list[object]", value)
             return _Bracketed("[", tuple(_Item("", self.node(i)) for i in items), "]")
@@ -338,9 +342,6 @@ class _Renderer:
         if cls is str:
             return _Atom(_string(value))
         spelling = self._spell(cls)
-        if cls is Inline:
-            content = self.node(str(value))
-            return _Bracketed(f"{spelling}(", (_Item("", content),), ")")
         if isinstance(value, Easing):
             preset = _preset_name(value, Easing)
             if preset is not None:
@@ -468,12 +469,12 @@ def _import_lines(module: str, names: set[str]) -> list[str]:
     ]
 
 
-def _is_extendable(statement: ast.stmt, source: str) -> bool:
-    """A ``from inkflow import ...`` that can be written anew without losing an alias,
+def _is_rewritable(statement: ast.stmt, module: str, source: str) -> bool:
+    """A ``from <module> import ...`` that can be written anew without losing an alias,
     a star or a comment."""
     return (
         isinstance(statement, ast.ImportFrom)
-        and statement.module == "inkflow"
+        and statement.module == module
         and statement.level == 0
         and all(alias.asname is None and alias.name != "*" for alias in statement.names)
         and "#" not in cast("str", ast.get_source_segment(source, statement))
@@ -525,14 +526,23 @@ def _replace_statement(lines: list[str], statement: ast.stmt, new: str) -> list[
     before, _ = split_at(lines[start], statement.col_offset)
     _, after = split_at(lines[end - 1], cast("int", statement.end_col_offset))
     if not new:
-        return lines if before or after.strip() else [*lines[:start], *lines[end:]]
+        if before or after.strip():
+            return lines
+        # Alone between blank lines, it would leave two of them.
+        if (not start or not lines[start - 1].strip()) and not "".join(
+            lines[end : end + 1]
+        ).strip():
+            end += 1
+        return [*lines[:start], *lines[end:]]
     replaced = split_lines(before + new + after)
     return [*lines[:start], *replaced, *lines[end:]]
 
 
 def _with_imports(source: str, needed: frozenset[Import], unused: set[str]) -> str:
-    """``source`` importing what ``needed`` names, without the inkflow names in
-    ``unused``."""
+    """``source`` importing what ``needed`` names, without the names in ``unused``.
+
+    Only names that a slide is written with are taken out: those of inkflow, and `Path`.
+    """
     tree = ast.parse(source)
     # The names are used above main(), so an import below it comes too late.
     above_main = tree.body[: tree.body.index(_main_function(tree))]
@@ -540,7 +550,12 @@ def _with_imports(source: str, needed: frozenset[Import], unused: set[str]) -> s
     extendable = [
         cast("ast.ImportFrom", statement)
         for statement in above_main
-        if _is_extendable(statement, source)
+        if _is_rewritable(statement, "inkflow", source)
+    ]
+    path_imports = [
+        cast("ast.ImportFrom", statement)
+        for statement in above_main
+        if _is_rewritable(statement, "pathlib", source)
     ]
     bound: set[str] = set()
     header = itertools.takewhile(lambda line: line.startswith("#"), lines)
@@ -573,19 +588,22 @@ def _with_imports(source: str, needed: frozenset[Import], unused: set[str]) -> s
         added = [*_import_lines("inkflow", missing_names), *added]
     # From the bottom up, so that line numbers above a change stay right.
     lines[insert_at:insert_at] = added
-    for statement in reversed(extendable):
+    for statement in sorted(
+        [*extendable, *path_imports], key=lambda item: item.lineno, reverse=True
+    ):
+        module = cast("str", statement.module)
         imported = {alias.name for alias in statement.names}
-        names = imported - unused
-        if statement is extendable[0]:
+        names = imported - (unused if module == "inkflow" else unused & {"Path"})
+        if extendable and statement is extendable[0]:
             names |= missing_names
         if names != imported:
-            new = "".join(_import_lines("inkflow", names)).rstrip("\n") if names else ""
+            new = "".join(_import_lines(module, names)).rstrip("\n") if names else ""
             lines = _replace_statement(lines, statement, new)
     return "".join(lines)
 
 
 def drop_unused_imports(source: str, previous: str) -> str:
-    """``source`` without the inkflow names that only ``previous`` still used."""
+    """``source`` without the imported names that only ``previous`` still used."""
     unused = _names_in_use(ast.parse(previous)) - _names_in_use(ast.parse(source))
     return _with_imports(source, frozenset(), unused) if unused else source
 

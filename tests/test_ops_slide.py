@@ -10,7 +10,6 @@ from click.testing import CliRunner, Result
 
 from inkflow.cli import main
 from inkflow.deck_writer import DeckModule
-from inkflow.ids import slide_ids
 
 _SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080"/>\n'
 _LOOP = """\
@@ -56,8 +55,10 @@ def _run_ok(*args: str) -> Result:
     return result
 
 
-def _ids() -> list[str]:
-    return slide_ids(DeckModule.load(Path("deck.py").resolve()).deck.slides)
+def _names() -> list[str]:
+    return [
+        slide.name for slide in DeckModule.load(Path("deck.py").resolve()).deck.slides
+    ]
 
 
 class TestMove:
@@ -75,14 +76,14 @@ class TestMove:
 
         slide, place, other = args
         assert f"slide {slide} moved {place[2:]} {other}" in result.output
-        assert _ids() == list(expected)
+        assert _names() == list(expected)
         assert "# Built in a loop." in Path("deck.py").read_text(encoding="utf-8")
 
     def test_edits_add_up(self) -> None:
         _ = _run_ok("slide", "move", "a", "--after", "c")
         _ = _run_ok("slide", "move", "b", "--after", "a")
 
-        assert _ids() == ["c", "a", "b"]
+        assert _names() == ["c", "a", "b"]
 
     def test_a_deck_with_windows_line_endings(self) -> None:
         path = Path("deck.py")
@@ -90,7 +91,7 @@ class TestMove:
 
         _ = _run_ok("slide", "move", "a", "--after", "b")
 
-        assert _ids() == ["b", "a", "c"]
+        assert _names() == ["b", "a", "c"]
         assert b"\n" not in path.read_bytes().replace(b"\r\n", b"")
 
     def test_an_older_edit_that_is_skipped_stays(self) -> None:
@@ -124,20 +125,23 @@ class TestMove:
         assert message in result.output
         assert Path("deck.py").read_text(encoding="utf-8") == _LOOP
 
-    def test_a_close_id_is_suggested(self) -> None:
+    def test_a_close_name_is_suggested(self) -> None:
         _write("slides/summary.svg", _SVG)
         _deck_with('Slide("summary"), Slide("a"), Slide("b")')
         _ = _run_ok("slide", "remove", "b")
 
         assert "did you mean 'summary'?" in _run("slide", "remove", "sumary").output
 
-    def test_duplicate_ids_are_refused(self) -> None:
-        _deck_with('Slide("a", id="x"), Slide("b", id="x")')
+    @pytest.mark.parametrize("name", ["a", "b"])
+    def test_a_deck_with_wrong_names_is_refused(self, name: str) -> None:
+        _deck_with('Slide("a"), Slide("a"), Slide("b")')
+        before = Path("deck.py").read_text(encoding="utf-8")
 
-        result = _run("slide", "remove", "x")
+        result = _run("slide", "remove", name)
 
         assert result.exit_code == 1
-        assert "duplicate id 'x'" in result.output
+        assert "2 slides are called 'a'" in " ".join(result.output.split())
+        assert Path("deck.py").read_text(encoding="utf-8") == before
 
     def test_a_main_that_is_not_defined_is_refused(self) -> None:
         _write("deck.py", _LOOP.replace("def main", "def build") + "\n\nmain = build\n")
@@ -191,7 +195,7 @@ class TestInTheCode:
         source = Path("deck.py").read_text(encoding="utf-8")
         assert 'slides=[Slide("b"), *' in source
         assert 'EDITS = [\n    edits.Remove("c"),\n]\n' in source
-        assert _ids() == ["b"]
+        assert _names() == ["b"]
 
     def test_a_reason_that_several_edits_share_is_given_once(self) -> None:
         _deck_with('Slide("a"), *[Slide(n) for n in "bc"]')
@@ -238,10 +242,10 @@ class TestRemove:
     def test_removes_several_slides_and_keeps_their_files(self) -> None:
         _ = _run_ok("slide", "remove", "a", "c", "a")
 
-        assert _ids() == ["b"]
+        assert _names() == ["b"]
         assert len(list(Path("slides").glob("*.svg"))) == 3
 
-    def test_one_unknown_id_removes_nothing(self) -> None:
+    def test_one_unknown_name_removes_nothing(self) -> None:
         assert _run("slide", "remove", "a", "x").exit_code == 1
         assert Path("deck.py").read_text(encoding="utf-8") == _LOOP
 
@@ -252,24 +256,12 @@ class TestRemove:
 
         assert "no slide 'a', because EDITS in deck.py removes it" in output
 
-    @pytest.mark.parametrize("name", ["a", "a-2"])
-    def test_slides_that_share_a_name_need_an_id(self, name: str) -> None:
-        _deck_with('Slide("a"), Slide("a"), Slide("b")')
-        before = Path("deck.py").read_text(encoding="utf-8")
-
-        result = _run("slide", "remove", name)
-
-        assert result.exit_code == 1
-        output = " ".join(result.output.split())
-        assert "2 slides are called 'a'. Give them an id in deck.py" in output
-        assert Path("deck.py").read_text(encoding="utf-8") == before
-
     def test_a_deck_that_differs_on_every_run_can_be_edited(self) -> None:
         _deck_with('Slide("a", title=str(uuid.uuid4())), Slide("b")', "import uuid\n")
 
         _ = _run_ok("slide", "remove", "b")
 
-        assert _ids() == ["a"]
+        assert _names() == ["a"]
 
     def test_edits_of_a_slide_that_is_gone_are_dropped(self) -> None:
         _write(
@@ -328,4 +320,4 @@ class TestVerify:
 
         assert result.exit_code == 1
         assert "2 slides are called 'a'" in " ".join(result.output.split())
-        assert _ids() == ["a", "b", "c", "a-2"]
+        assert _names() == ["a", "b", "c", "a"]

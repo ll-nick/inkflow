@@ -22,7 +22,7 @@ GROUP = register_group("slide", "Change the slides of the deck.")
 
 @dataclass(frozen=True)
 class SlideRemoveRequest:
-    slides: tuple[str, ...] = field(metadata=described("Slides to remove.", "ID..."))
+    slides: tuple[str, ...] = field(metadata=described("Slides to remove.", "NAME..."))
 
     def edits(self) -> tuple[Edit, ...]:
         return tuple(Remove(slide) for slide in dict.fromkeys(self.slides))
@@ -30,11 +30,10 @@ class SlideRemoveRequest:
 
 @register(GROUP, "remove", SlideRemoveRequest, ChangeSet, deck=DeckUse.REQUIRED)
 def remove(request: SlideRemoveRequest, context: OpContext) -> ChangeSet:
-    """Remove slides from the deck, by id. Their files stay on disk.
+    """Remove slides from the deck, by name. Their files stay on disk.
 
-    `inkflow deck show` lists the ids. If one of them is not in the deck, nothing
-    is removed. Slides that share a name, such as two on the same layout, need an
-    `id` in deck.py first.
+    `inkflow deck show` lists the names. If one of them is not in the deck, nothing
+    is removed.
     """
     removed = [edit.slide for edit in request.edits()]
     noun = "slide" if len(removed) == 1 else "slides"
@@ -43,12 +42,12 @@ def remove(request: SlideRemoveRequest, context: OpContext) -> ChangeSet:
 
 @dataclass(frozen=True)
 class SlideMoveRequest:
-    slide: str = field(metadata=described("The slide to move.", "ID"))
+    slide: str = field(metadata=described("The slide to move.", "NAME"))
     before: str | None = field(
-        default=None, metadata=described("Move it in front of this slide.", "ID")
+        default=None, metadata=described("Move it in front of this slide.", "NAME")
     )
     after: str | None = field(
-        default=None, metadata=described("Move it behind this slide.", "ID")
+        default=None, metadata=described("Move it behind this slide.", "NAME")
     )
 
     def edits(self) -> tuple[Edit, ...]:
@@ -57,10 +56,9 @@ class SlideMoveRequest:
 
 @register(GROUP, "move", SlideMoveRequest, ChangeSet, deck=DeckUse.REQUIRED)
 def move(request: SlideMoveRequest, context: OpContext) -> ChangeSet:
-    """Move a slide in front of or behind another one, by id.
+    """Move a slide in front of or behind another one, by name.
 
-    Pass either --before or --after. `inkflow deck show` lists the ids. Slides that
-    share a name, such as two on the same layout, need an `id` in deck.py first.
+    Pass either --before or --after. `inkflow deck show` lists the names.
 
     \b
         inkflow slide move summary --after intro

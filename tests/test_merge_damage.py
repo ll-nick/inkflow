@@ -19,7 +19,6 @@ from inkflow import edits
 from inkflow.deck_merging import DeckDraft, MergeError
 from inkflow.deck_writer import DeckModule
 from inkflow.edits import Edit
-from inkflow.ids import slide_name
 from inkflow.init import _DECK_PY
 from inkflow.manifest import Deck
 
@@ -33,7 +32,7 @@ _DECKS = {
 
 
 def _names(deck: Deck) -> list[str]:
-    return [slide_name(slide) for slide in deck.slides]
+    return [slide.name for slide in deck.slides]
 
 
 def _comments(source: str) -> Counter[str]:

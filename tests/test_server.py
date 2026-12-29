@@ -1,15 +1,20 @@
 from __future__ import annotations
 
+import asyncio
 import json
+import logging
 import sys
 from pathlib import Path
 from typing import cast
+from unittest.mock import MagicMock
 
 import pytest
 
+from inkflow import server
 from inkflow.assets import AssetRoots
 from inkflow.edit import EditCommands
 from inkflow.enums import ColorMode
+from inkflow.logging import Levels
 from inkflow.pipeline import EditableFile, SlideData
 from inkflow.server import (
     State,
@@ -17,6 +22,7 @@ from inkflow.server import (
     _resolve_asset,  # pyright: ignore[reportPrivateUsage]
     _resolve_edit_request,  # pyright: ignore[reportPrivateUsage]
     build_html,
+    rebuild,
 )
 
 _EMPTY_STATE: State = {
@@ -249,7 +255,7 @@ def test_coerce_nav_defaults_when_fields_absent() -> None:
 
 def _slide_with_files(*files: EditableFile) -> SlideData:
     return {
-        "id": "s",
+        "name": "s",
         "svg": "",
         "title": "",
         "notes": "",
@@ -298,3 +304,26 @@ def test_resolve_edit_request_no_command_configured_dropped() -> None:
     ]
     commands = EditCommands(svg=None, default=None)
     assert _resolve_edit_request({"path": "/deck/slide.svg"}, slides, commands) is None
+
+
+# ── rebuild ───────────────────────────────────────────────────────────────────
+
+
+def test_a_mistake_in_deck_py_is_shown_without_a_traceback(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Restored afterwards, because the server keeps its state in the module.
+    monkeypatch.setitem(server._state, "error", None)  # pyright: ignore[reportPrivateUsage]
+    deck_path = tmp_path / "deck.py"
+    deck_path.write_text(
+        "from inkflow import Deck, Slide\n"
+        + "def main():\n"
+        + "    return Deck(slides=[Slide('a.svg')])\n",
+        encoding="utf-8",
+    )
+    ui = MagicMock()
+    levels = Levels(logging.INFO, logging.INFO, logging.INFO, None)
+    asyncio.run(rebuild(deck_path, ui, levels))
+    ui.set_error.assert_called_once_with(  # pyright: ignore[reportAny]
+        "deck.py:3: slide name 'a.svg' cannot have a file extension. Write Slide(\"a\")"
+    )

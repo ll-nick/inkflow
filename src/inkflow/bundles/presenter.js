@@ -3539,8 +3539,8 @@
   }
 
   // src/ts/presenter/navigation.ts
-  function gotoId(id) {
-    const idx = state.slides.findIndex((s) => s.id === id);
+  function gotoSlide(name) {
+    const idx = state.slides.findIndex((s) => s.name === name);
     if (idx < 0) return false;
     history.pushState(null, "", window.location.href);
     state.slideIndex = idx;
@@ -3967,7 +3967,7 @@
   stageEl.addEventListener("click", (e) => {
     const slideLink = e.target.closest?.("[data-inkflow-slide]");
     if (slideLink) {
-      gotoId(slideLink.getAttribute("data-inkflow-slide") ?? "");
+      gotoSlide(slideLink.getAttribute("data-inkflow-slide") ?? "");
       return;
     }
     if (e.target.closest?.("a[href]")) return;

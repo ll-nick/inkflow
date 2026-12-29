@@ -36,7 +36,7 @@ Use an `<image>` instead.
 
 **A new kind of reference is added in two places.**
 `REFERENCE_PATTERNS` covers the export scan and the `--inline-assets` rewrite.
-Canonicalisation is separate: `AssetSource`, and `_resolve_zone_assets` for media fields in `deck.py`.
+Canonicalisation is separate: `AssetSource`, and `_resolve_zone_value` for media fields in `deck.py`.
 
 `--inline-assets` must run after font subsetting,
 because the subsetter parses the slides again

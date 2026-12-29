@@ -11,6 +11,7 @@ from inkflow import sync
 from inkflow.deck_writer import DeckModule
 from inkflow.manifest import Deck
 from inkflow.ops import OpContext
+from inkflow.provenance import DeckError
 from inkflow.themes import Theme
 
 _level_choice = click.Choice(inkflow_logging.LEVEL_NAMES)
@@ -107,7 +108,11 @@ class Project:
 
     @classmethod
     def load(cls, deck_path: Path) -> Project:
-        return cls(DeckModule.load(resolve_deck_path(deck_path)))
+        resolved = resolve_deck_path(deck_path)
+        try:
+            return cls(DeckModule.load(resolved))
+        except DeckError as exc:
+            raise click.ClickException(str(exc)) from exc
 
     @property
     def theme(self) -> Theme:

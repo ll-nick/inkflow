@@ -30,40 +30,40 @@ SLOW = 3.0
 def main() -> Deck:
     return Deck(
         slides=[
-            Slide("slides/title.svg"),
-            Slide("slides/cut.svg", transition=transitions.Cut()),
+            Slide("title"),
+            Slide("cut", transition=transitions.Cut()),
             Slide(
-                "slides/crossfade.svg",
+                "crossfade",
                 transition=transitions.Crossfade(duration=SLOW),
             ),
             Slide(
-                "slides/push.svg",
+                "push",
                 transition=transitions.Push(direction=Direction.LEFT, duration=SLOW),
             ),
             Slide(
-                "slides/cover.svg",
+                "cover",
                 transition=transitions.Cover(direction=Direction.UP, duration=SLOW),
             ),
-            Slide("slides/zoom.svg", transition=transitions.Zoom(duration=SLOW)),
+            Slide("zoom", transition=transitions.Zoom(duration=SLOW)),
             Slide(
-                "slides/fade.svg",
+                "fade",
                 transition=transitions.Fade(color="#2a1a3a", duration=SLOW),
             ),
             Slide(
-                "slides/wipe.svg",
+                "wipe",
                 transition=transitions.Wipe(direction=Direction.RIGHT, duration=SLOW),
             ),
             # Morph: the two slides share #box (morphs in place) while the
             # background differs (smooth crossfade) and the label is identical
             # (static) — exercises all three morph behaviours.
             Slide(
-                "slides/morph-a.svg",
+                "morph-a",
                 transition=transitions.Push(direction=Direction.LEFT, duration=SLOW),
             ),
             Slide(
-                "slides/morph-b.svg",
+                "morph-b",
                 transition=transitions.Morph(duration=SLOW),
             ),
-            Slide("slides/flip.svg", transition=Flip(duration=SLOW)),
+            Slide("flip", transition=Flip(duration=SLOW)),
         ]
     )

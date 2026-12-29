@@ -5,7 +5,7 @@ paths:
   - "src/inkflow/enums.py"
   - "src/inkflow/animations.py"
   - "src/inkflow/transitions.py"
-  - "src/inkflow/overlay.py"
+  - "src/inkflow/references.py"
   - "src/inkflow/edits.py"
   - "src/inkflow/themes.py"
   - "src/inkflow/provenance.py"
@@ -36,11 +36,23 @@ completions, type hints and plain Python are the point of the manifest.
   Settings fall back from `Slide` (where it has them) to `Deck` to `Theme`,
   so read the deck level through `Deck.effective_*`, which includes the theme.
   An empty overlay list means none.
-  For content and optional media fields, `None` simply means nothing is set.
+  For `svg`, `md` and `notes`, `None` means the file with the slide's name.
+  For styles and optional media fields it simply means nothing is set.
 - **`Easing` and `Trigger` are `str` value objects** with presets and a constructor
   (`Easing.cubic_bezier(...)`, `Trigger.at(n)`), so magic strings never enter the API.
+- **A string is accepted where it can mean only one thing.**
+  In `svg` and `overlays` it is a name, in `md`, `notes`, `style` and `extra_style` the text itself,
+  and in a zone Markdown, with or without a `TextBox`.
+  A file is a `Path` in all of them.
+  In `Image` and `Video` a string is a URL or a file, which are told apart by how they start.
+- **Fields keep what the author wrote**, because commands write it back into `deck.py`.
+  Code that uses a value gets its type from `references.py`: `as_layout`, `as_overlays`, `media_source`.
+- **What is wrong whatever files there are raises a `DeckError` when it is constructed**,
+  such as a slide name with a slash.
+  It names the line in `deck.py`, so commands print it without a traceback.
+  What depends on files or on other slides is left to `verify` and the build.
 - **`Media` is the `Image | Video` union**, usable in annotations but not callable.
-- **`Overlay` has its own module** because both `themes` and `manifest` reference it.
+- **`references.py` is separate from `manifest.py`** because `themes` needs `Overlay` too.
 
 ## Edits
 

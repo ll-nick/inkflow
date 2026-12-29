@@ -43,7 +43,7 @@ beforeAll(async () => {
 beforeEach(() => {
     state.slides = [
         {
-            id: "a",
+            name: "a",
             svg: "<svg><rect id='a'/></svg>",
             title: "S1",
             notes: "",
@@ -62,14 +62,14 @@ describe("reverse", () => {
         vi.useFakeTimers();
         state.slides = [
             {
-                id: "a",
+                name: "a",
                 svg: "<svg><rect id='a'/></svg>",
                 title: "S1",
                 notes: "",
                 editableFiles: [],
             },
             {
-                id: "b",
+                name: "b",
                 svg: "<svg><rect id='b'/></svg>",
                 title: "S2",
                 notes: "",
@@ -113,14 +113,14 @@ describe("reverse", () => {
         // Slide A has no steps (maxStep 0); slide B has a step-2 element (maxStep 2).
         state.slides = [
             {
-                id: "a",
+                name: "a",
                 svg: "<svg><rect id='a'/></svg>",
                 title: "A",
                 notes: "",
                 editableFiles: [],
             },
             {
-                id: "b",
+                name: "b",
                 svg: `<svg><rect id="b" data-cues='[{"step":2}]'/></svg>`,
                 title: "B",
                 notes: "",
@@ -159,14 +159,14 @@ describe("reverse", () => {
         vi.useFakeTimers();
         state.slides = [
             {
-                id: "a",
+                name: "a",
                 svg: "<svg><rect id='a'/></svg>",
                 title: "A",
                 notes: "",
                 editableFiles: [],
             },
             {
-                id: "b",
+                name: "b",
                 svg: "<svg><rect id='b'/></svg>",
                 title: "B",
                 notes: "",
@@ -208,14 +208,14 @@ describe("reverse", () => {
         vi.useFakeTimers();
         state.slides = [
             {
-                id: "a",
+                name: "a",
                 svg: "<svg><rect id='a'/></svg>",
                 title: "A",
                 notes: "",
                 editableFiles: [],
             },
             {
-                id: "b",
+                name: "b",
                 svg: "<svg><rect id='b'/></svg>",
                 title: "B",
                 notes: "",
@@ -253,14 +253,14 @@ describe("snap in-flight", () => {
     beforeEach(() => {
         state.slides = [
             {
-                id: "a",
+                name: "a",
                 svg: "<svg><rect id='a'/></svg>",
                 title: "A",
                 notes: "",
                 editableFiles: [],
             },
             {
-                id: "b",
+                name: "b",
                 svg: "<svg><rect id='b'/></svg>",
                 title: "B",
                 notes: "",

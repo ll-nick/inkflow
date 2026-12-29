@@ -40,6 +40,7 @@ from inkflow.loaders import load_deck_scripts, load_deck_styles
 from inkflow.logging import Levels, collect_logs, logger, report
 from inkflow.os_compat import install_shutdown_handler, raw_keypresses
 from inkflow.pipeline import SlideData, process_deck, resolve_transitions
+from inkflow.provenance import DeckError
 from inkflow.titles import resolve_deck_title
 from inkflow.tui import LiveUI
 
@@ -142,11 +143,12 @@ async def rebuild(deck_path: Path, ui: LiveUI, levels: Levels) -> None:
                 }
             )
         )
-    except Exception:
+    except Exception as exc:
         # Outside collect_logs, so a fatal error reaches only the file sink. The overlay
         # and TUI error phase show it instead, never the banner.
         logger.exception("rebuild failed")
-        tb = traceback.format_exc()
+        # A traceback leads to code of the author, which this names already.
+        tb = str(exc) if isinstance(exc, DeckError) else traceback.format_exc()
         _state["error"] = tb
         ui.set_error(tb)
         await broadcast(json.dumps({"type": "error", "message": tb}))

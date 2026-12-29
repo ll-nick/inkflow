@@ -17,7 +17,6 @@ from inkflow import (
     Direction,
     Easing,
     Image,
-    Inline,
     Slide,
     Theme,
     Trigger,
@@ -36,7 +35,6 @@ from inkflow.deck_writer import (
     structure,
 )
 from inkflow.edits import Edit
-from inkflow.ids import slide_ids, slide_name
 
 
 @dataclasses.dataclass
@@ -71,13 +69,13 @@ class TestLayout:
     def test_a_single_item_is_split_inside_its_bracket(self) -> None:
         cue = animations.SlideIn("box", direction=Direction.DOWN, distance=300)
 
-        assert _source(Deck(slides=[Slide("diagram.svg", animations=[cue])])) == (
+        assert _source(Deck(slides=[Slide("diagram", animations=[cue])])) == (
             textwrap.dedent(
                 """\
                 return Deck(
                     slides=[
                         Slide(
-                            "diagram.svg",
+                            "diagram",
                             animations=[
                                 animations.SlideIn("box", direction=Direction.DOWN, distance=300)
                             ],
@@ -106,18 +104,18 @@ class TestLayout:
         )
 
     def test_a_multi_line_string_stays_inside_its_call(self) -> None:
-        deck = Deck(slides=[Slide("a", md=Inline("# Title\n\nBody\n"))])
+        deck = Deck(slides=[Slide("a", md="# Title\n\nBody\n")])
 
         assert _source(deck) == (
             "return Deck(\n"
             "    slides=[\n"
             "        Slide(\n"
             '            "a",\n'
-            '            md=Inline("""\\\n'
+            '            md="""\\\n'
             "# Title\n"
             "\n"
             "Body\n"
-            '"""),\n'
+            '""",\n'
             "        )\n"
             "    ]\n"
             ")\n"
@@ -127,7 +125,7 @@ class TestLayout:
 class TestValues:
     def test_defaults_are_left_out_and_required_fields_are_positional(self) -> None:
         slide = Slide(
-            src="a",
+            name="a",
             visible=True,
             animations=[animations.SlideIn(element="x", distance=60)],
             transition=transitions.Cut(duration=0.0),
@@ -176,7 +174,15 @@ class TestValues:
         ],
     )
     def test_strings(self, text: str) -> None:
-        _ = _render(Deck(slides=[Slide("a", title=text, notes=Inline(text))]))
+        _ = _render(Deck(slides=[Slide("a", title=text, notes=text)]))
+
+    def test_a_path_is_written_with_its_import(self) -> None:
+        deck = Deck(slides=[Slide("a", md=Path("text/a.md"))])
+
+        assert 'Slide("a", md=Path("text/a.md"))' in _source(deck)
+        assert Import("pathlib", "Path") in _render(deck).imports
+        for other in ("text/a.md", Path("text/b.md")):
+            assert structure(deck) != structure(Deck(slides=[Slide("a", md=other)]))
 
     def test_easings_and_triggers(self) -> None:
         cues: list[animations.Cue] = [
@@ -355,7 +361,7 @@ class TestWithEdits:
 
         assert edited.source == textwrap.dedent(_EDITED)
         assert edited.edits == tuple(_EDITS)
-        assert slide_ids(edited.deck.slides) == ["b", "a"]
+        assert [slide.name for slide in edited.deck.slides] == ["b", "a"]
 
     def test_later_edits_replace_only_the_list(self, tmp_path: Path) -> None:
         module = _module(tmp_path, _EDITED)
@@ -381,14 +387,14 @@ class TestWithEdits:
     ) -> None:
         original = path.read_text(encoding="utf-8")
         module = _module(tmp_path, original)
-        names = [slide_name(slide) for slide in module.deck.slides]
+        names = [slide.name for slide in module.deck.slides]
         first, *others = [name for name in names if names.count(name) == 1]
         changes = [edits.Move(first, after=name) for name in others]
 
         edited = _rewrite(module, [*changes, edits.Remove(first)])
 
         names.remove(first)
-        assert [slide_name(slide) for slide in edited.deck.slides] == names
+        assert [slide.name for slide in edited.deck.slides] == names
         assert _ruff(["format"], edited.source) == edited.source
         _ = _ruff(["check", "--select", "E,F,I"], edited.source)
         assert _rewrite(edited, []).source == original
@@ -421,7 +427,7 @@ class TestWithEdits:
         edited = _rewrite(module, [drop("a")])
 
         assert '\n    Drop("a"),\n' in edited.source
-        assert slide_ids(edited.deck.slides) == ["b"]
+        assert [slide.name for slide in edited.deck.slides] == ["b"]
 
     def test_main_is_not_called(self, tmp_path: Path) -> None:
         source = """\
@@ -477,7 +483,7 @@ class TestWithEdits:
         edited = _rewrite(_module(tmp_path, source), [edits.Move("end", before="a")])
 
         assert "@edits.apply(EDITS)\n@with_end\ndef main" in edited.source
-        assert slide_ids(edited.deck.slides) == ["end", "a"]
+        assert [slide.name for slide in edited.deck.slides] == ["end", "a"]
         assert _rewrite(edited, []).source == textwrap.dedent(source)
 
     def test_a_list_with_a_type_annotation_is_found(self, tmp_path: Path) -> None:

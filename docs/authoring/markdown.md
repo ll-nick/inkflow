@@ -1,6 +1,6 @@
 # Markdown content
 
-Pointing `md=` at a Markdown file fills a slide's [zones](slides.md#zones) with its content:
+A Markdown file with a slide's name fills the slide's [zones](slides.md#zones):
 
 ```python
 from inkflow import Deck, Slide
@@ -9,19 +9,18 @@ from inkflow import Deck, Slide
 def main() -> Deck:
     return Deck(
         slides=[
-            Slide("content", md="intro"),
+            Slide("intro", svg="content"),
         ]
     )
 ```
 
-`md` takes the same kind of reference as `Slide.src`.
-A bare name like `"intro"` resolves to `slides/intro.md`,
-or you can write out a full path.
-`Inline("# Title\n\nBody")` passes Markdown directly instead of reading a file.
+This slide uses `slides/intro.md`.
+To use another file, write its path relative to `deck.py`, such as `md=Path("text/intro.md")`.
+A string, such as `md="# Title\n\nBody"`, is the Markdown itself.
 
 Here `"content"` happens to be a [built-in layout](../design/layouts.md#built-in-layouts),
-but nothing about `md=` requires one.
-It fills whatever zones the referenced SVG defines.
+but Markdown does not require one.
+It fills whatever zones the slide's SVG defines.
 
 ## Where the content goes
 
@@ -151,7 +150,7 @@ Remote `https://` and `data:` URIs are left alone.
 
 ## Linking to another slide
 
-A link with the `slide:` scheme jumps to the slide with that `id`:
+A link with the `slide:` scheme jumps to the slide with that name:
 
 ```markdown
 See the [architecture overview](slide:overview) for the full picture.
@@ -160,19 +159,9 @@ See the [architecture overview](slide:overview) for the full picture.
 Clicking it cuts straight to that slide at its first step,
 and the browser's Back button returns you.
 
-A slide's `id` is inferred from its `.md` filename,
-or from the `src` filename when there is no Markdown,
-and you can set it explicitly:
-
-```python
-Slide("diagram", md="architecture", id="overview")
-```
-
-An explicit `id` always stays as you wrote it,
-and setting the same one on two slides is an error.
-An inferred `id` gets `-2`, `-3` appended if another slide already has it.
-Hidden slides count too, so hiding or showing a slide never changes an `id`.
-A link to an id that does not exist is left inert.
+If the name contains a space, put the target in angle brackets:
+`[results](<slide:first results>)`.
+A link to a name that no slide has is left inert.
 
 ## Speaker notes
 
@@ -190,18 +179,22 @@ These are my private notes. They support **Markdown** and appear
 only in the presenter panel.
 ```
 
-You can also set notes from `deck.py`:
+Or write them in a file of their own, `notes/<name>.md`,
+which is found by the slide's name.
+`notes=` in `deck.py` replaces that file:
 
 ```python
-from inkflow import Inline, Slide
+from pathlib import Path
 
-Slide("title", notes=Inline("Remember to greet the audience."))
-Slide("content", md="bullets", notes="notes/bullets.md")
+from inkflow import Slide
+
+Slide("title", notes="Remember to greet the audience.")
+Slide("bullets", svg="content", notes=Path("notes/shared.md"))
 ```
 
-A bare `str` is a path, `Inline(...)` is the text itself.
-Either way the content is rendered as Markdown.
-When a slide has both `notes=` and a `::notes::` marker, the two are concatenated,
-`notes=` first.
+A `Path` is a file, a string is the text itself.
+In every case the content is rendered as Markdown.
+When a slide also has a `::notes::` marker, the two are concatenated,
+with the marker's text last.
 
 Notes show in the [presenter panel](../presenting/presenter-panel.md).

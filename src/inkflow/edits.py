@@ -19,11 +19,9 @@ def main() -> Deck:
     return build_deck()
 ```
 
-Edits are applied in order. They name a slide by its ``id``, or if it has none by the
-name of its Markdown or SVG file. Slides that share such a name need an ``id`` before
-an edit can name them.
+Edits are applied in order, and each one says by name which slide it changes.
 
-An edit whose slide is missing, or whose name fits several slides, is skipped with a
+An edit whose slide is missing, or whose name several slides have, is skipped with a
 warning, and ``inkflow verify`` reports it as an error. If the list removes the missing
 slide anyway, nothing is lost: the edit is skipped silently, and Inkflow drops it the
 next time it writes the list.
@@ -40,7 +38,6 @@ from typing import ParamSpec, cast
 
 from typing_extensions import override
 
-from inkflow.ids import slide_ids, slide_name
 from inkflow.logging import logger
 from inkflow.manifest import Deck, Slide
 from inkflow.provenance import SourceTracked, source_location
@@ -65,7 +62,7 @@ class Edit(SourceTracked, ABC):
     """Base class of all edits."""
 
     slide: str
-    """The slide to change, by its id or the name of its file."""
+    """The name of the slide to change."""
 
     @property
     def slides_needed(self) -> tuple[str, ...]:
@@ -122,7 +119,7 @@ class Move(Edit):
 
 
 def _position(slides: Sequence[Slide], name: str) -> int:
-    names = [slide_name(slide) for slide in slides]
+    names = [slide.name for slide in slides]
     if names.count(name) != 1:
         raise ValueError(f"no single slide is called {name!r}")
     return names.index(name)
@@ -148,19 +145,11 @@ class SlideProblem:
     def message(self) -> str:
         if self.count == 0:
             return f"the deck has no slide {self.name!r}"
-        return (
-            f"{self.count} slides are called {self.name!r}. "
-            + "Give them an id in deck.py to edit them"
-        )
+        return f"{self.count} slides are called {self.name!r}"
 
 
 def _name_problem(name: str, deck: Deck) -> SlideProblem | None:
-    names = [slide_name(slide) for slide in deck.slides]
-    if name not in names:
-        # An id such as `media-2` depends on the other slides called `media`.
-        names_by_id = dict(zip(slide_ids(deck.slides), names, strict=True))
-        name = names_by_id.get(name, name)
-    count = names.count(name)
+    count = [slide.name for slide in deck.slides].count(name)
     return SlideProblem(name, count) if count != 1 else None
 
 

@@ -7,7 +7,7 @@ def main() -> Deck:
         slides=[
             Slide(
                 "cover",
-                md="cover",
+                svg="cover",
                 zones={
                     "media": Image(
                         "https://images.unsplash.com/photo-1560237731-890b122a9b6c?q=80&w=1740&auto=format&fit=crop&ixlib=rb-4.1.0&ixid=M3wxMjA3fDB8MHxwaG90by1wYWdlfHx8fGVufDB8fHx8fA%3D%3D",
@@ -16,15 +16,15 @@ def main() -> Deck:
                     )
                 },
             ),
-            Slide("content", md="content"),
-            Slide("section", md="section"),
-            Slide("center", md="center"),
-            Slide("two-cols", md="two-cols"),
-            Slide("fact", md="fact"),
-            Slide("quote", md="quote"),
+            Slide("content", svg="content"),
+            Slide("section", svg="section"),
+            Slide("center", svg="center"),
+            Slide("two-cols", svg="two-cols"),
+            Slide("fact", svg="fact"),
+            Slide("quote", svg="quote"),
             Slide(
                 "media-left",
-                md="media-left",
+                svg="media-left",
                 zones={
                     "media": Image(
                         "https://images.unsplash.com/photo-1560237731-890b122a9b6c?q=80&w=1740&auto=format&fit=crop&ixlib=rb-4.1.0&ixid=M3wxMjA3fDB8MHxwaG90by1wYWdlfHx8fGVufDB8fHx8fA%3D%3D",
@@ -34,7 +34,7 @@ def main() -> Deck:
             ),
             Slide(
                 "media-right",
-                md="media-right",
+                svg="media-right",
                 zones={
                     "media": Image(
                         "https://images.unsplash.com/photo-1560237731-890b122a9b6c?q=80&w=1740&auto=format&fit=crop&ixlib=rb-4.1.0&ixid=M3wxMjA3fDB8MHxwaG90by1wYWdlfHx8fGVufDB8fHx8fA%3D%3D",
@@ -42,6 +42,6 @@ def main() -> Deck:
                     )
                 },
             ),
-            Slide("end", md="end"),
+            Slide("end", svg="end"),
         ],
     )

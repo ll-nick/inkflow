@@ -21,10 +21,10 @@ from inkflow.edits import (
     skipped,
     slide_problem,
 )
-from inkflow.ids import duplicate_id_errors, slide_name
 from inkflow.manifest import Deck
 from inkflow.ops.changeset import ChangeSet, FileEdit, OpError
 from inkflow.ops.registry import OpContext
+from inkflow.slides import name_errors
 
 __all__ = [
     "DeckEditRequest",
@@ -50,9 +50,9 @@ def plan_edits(request: DeckEditRequest, context: OpContext, summary: str) -> Ch
     ``summary`` says what the edits do.
     """
     module = loaded_module(context)
-    duplicates = duplicate_id_errors(module.deck.slides, module.path.parent)
-    if duplicates:
-        raise OpError("; ".join(duplicates.values()))
+    errors = name_errors(module.deck, module.path.parent)
+    if errors:
+        raise OpError("; ".join(errors.values()))
     try:
         new_edits = request.edits()
     except ValueError as exc:
@@ -135,13 +135,11 @@ def _check_slides_are_found(edit: Edit, deck: Deck, module: DeckModule) -> None:
     problem = slide_problem(edit, deck)
     if problem is None:
         return
-    if problem.count:
-        raise OpError(problem.message)
     pending = applied_by(module.module.__dict__.get("main")) or ()
     if any(isinstance(e, Remove) and e.slide == problem.name for e in pending):
         reason = f", because EDITS in {module.path.name} removes it"
     else:
-        names = [slide_name(slide) for slide in deck.slides]
+        names = [slide.name for slide in deck.slides]
         close = difflib.get_close_matches(problem.name, names, n=1)
         reason = f", did you mean {close[0]!r}?" if close else ""
     raise OpError(problem.message + reason)

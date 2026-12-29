@@ -19,6 +19,6 @@ Just like this one did.
 ::step::
 
 Highlighted code blocks
-: Remember those [from before](slide:deck-py)? [^1]
+: Remember those [from before](slide:deckpy)? [^1]
 
 [^1]: And did I mention cross-slide links and footnotes?

@@ -19,16 +19,9 @@ through with the arrow keys. It exercises:
 It is also built (not served) by ``tests/test_decks.py`` as a compilation smoke test.
 """
 
-from inkflow import (
-    Cue,
-    Deck,
-    Direction,
-    Inline,
-    Slide,
-    Trigger,
-    animations,
-    transitions,
-)
+from pathlib import Path
+
+from inkflow import Cue, Deck, Direction, Slide, Trigger, animations, transitions
 
 
 def _stage(element: str, trigger: Trigger = Trigger.ON_CLICK) -> animations.SlideIn:
@@ -62,7 +55,7 @@ ON_ENTER: list[Cue] = [
 ]
 
 
-REVEALS = Inline("""\
+REVEALS = """\
 # Reveals that advance themselves
 
 ::step duration=0.8::
@@ -73,7 +66,7 @@ This one follows on its own, right after the first.
 
 ::step trigger=after-previous duration=0.8::
 And so does this, one keypress, three reveals.
-""")
+"""
 
 
 def main() -> Deck:
@@ -81,8 +74,12 @@ def main() -> Deck:
         # A slow crossfade so the entry is calm and the cascade is the star.
         transition=transitions.Crossfade(duration=0.8),
         slides=[
-            Slide("auto-advance", id="cascade", animations=CASCADE),
-            Slide("auto-advance-on-enter", id="on-enter", animations=ON_ENTER),
-            Slide("content", id="reveals", md=REVEALS),
+            Slide("cascade", svg=Path("slides/auto-advance.svg"), animations=CASCADE),
+            Slide(
+                "on-enter",
+                svg=Path("slides/auto-advance-on-enter.svg"),
+                animations=ON_ENTER,
+            ),
+            Slide("reveals", svg="content", md=REVEALS),
         ],
     )

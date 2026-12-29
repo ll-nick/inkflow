@@ -19,7 +19,7 @@ The showcase above walks through each one.
 
 ## Using a built-in layout
 
-Pass the bare layout name to `Slide`, with Markdown or SVG content:
+Pass the bare layout name as `svg`. The Markdown is found by the slide's name:
 
 ```python
 from inkflow import Deck, Slide
@@ -28,9 +28,9 @@ from inkflow import Deck, Slide
 def main() -> Deck:
     return Deck(
         slides=[
-            Slide("cover", md="title"),
-            Slide("two-cols", md="compare"),
-            Slide("end", md="thanks"),
+            Slide("title", svg="cover"),
+            Slide("compare", svg="two-cols"),
+            Slide("thanks", svg="end"),
         ]
     )
 ```

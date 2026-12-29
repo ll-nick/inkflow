@@ -28,6 +28,7 @@ from pathlib import Path
 from inkflow import ns
 from inkflow.clean import clean_inkscape_tree
 from inkflow.logging import logger
+from inkflow.references import media_source
 from inkflow.svgio import SvgElement
 
 THEME_PREFIX = "_theme/"
@@ -63,7 +64,7 @@ inlining ``build`` stamps into its data URIs, so the two describe a file alike."
 
 def is_local_ref(ref: str) -> bool:
     """Whether a reference names a file to copy rather than a remote or inline URI."""
-    return bool(ref) and not ref.startswith(("http://", "https://", "//", "data:"))
+    return bool(ref) and isinstance(media_source(ref), Path)
 
 
 def rewrite_references(text: str, resolve: Callable[[str], str | None]) -> str:
@@ -146,7 +147,7 @@ class AssetSource:
 
     @classmethod
     def for_deck(cls, roots: AssetRoots) -> AssetSource:
-        """References written in ``deck.py`` itself, including ``Inline`` content."""
+        """References written in ``deck.py`` itself, including text in it."""
         return cls(roots, roots.project_dir, "deck.py")
 
     def ref(self, ref: str) -> str:

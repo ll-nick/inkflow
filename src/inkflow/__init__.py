@@ -17,14 +17,13 @@ from inkflow.manifest import (
     Content,
     Deck,
     Image,
-    Inline,
     Media,
     Slide,
     TextBox,
     Video,
     ZoneContent,
 )
-from inkflow.overlay import Overlay
+from inkflow.references import Layout, Overlay
 from inkflow.themes import Palette, Theme, Typography
 from inkflow.transitions import Transition
 
@@ -39,7 +38,7 @@ __all__ = [
     "Easing",
     "FrameTarget",
     "Image",
-    "Inline",
+    "Layout",
     "Media",
     "MediaAlign",
     "MediaFit",

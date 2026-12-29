@@ -12,7 +12,7 @@ enum and `easing` the [`Easing`](enums.md#inkflow.enums.Easing) type.
 from inkflow import animations, Direction, Trigger
 
 Slide(
-    "01.svg",
+    "title",
     animations=[
         animations.FadeIn("headline"),
         animations.SlideIn(

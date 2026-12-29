@@ -16,13 +16,13 @@ An overlay is an SVG at slide dimensions, drawn above the finished slide.
 Declare them on the deck:
 
 ```python
-from inkflow import Deck, Overlay, Slide
+from inkflow import Deck, Slide
 
 Deck(
-    overlays=[Overlay("footer"), Overlay("logo")],
+    overlays=["footer", "logo"],
     slides=[
-        Slide("title.svg", overlays=[]),  # a bare title, no chrome
-        Slide("content", md="intro"),  # inherits the deck's two
+        Slide("title", overlays=[]),  # a bare title, no chrome
+        Slide("intro", svg="content"),  # inherits the deck's two
     ],
 )
 ```
@@ -60,10 +60,14 @@ against `overlays/` instead of `layouts/`:
 | `"local:footer"` | `{project}/overlays/footer.svg` |
 | `"theme:footer"` | `{theme}/overlays/footer.svg` |
 | `"builtin:footer"` | A built-in overlay |
-| `"./chrome/footer.svg"` | Relative to the project directory |
+| `"local:drafts/footer"` | `{project}/overlays/drafts/footer.svg`, only with a prefix |
+| `Path("chrome/footer.svg")` | That file, relative to `deck.py` |
 
 Layouts and overlays are separate namespaces,
 so a bare name resolves to one or the other and never both.
+
+Each entry is short for an [`Overlay`](../reference/manifest.md#inkflow.references.Overlay),
+so `"footer"` and `Overlay("footer")` mean the same.
 
 ## Overlays can inherit
 
@@ -97,8 +101,10 @@ Set `overlays` on the theme class and every deck using it gets the chrome:
 
 ```python
 class Corporate(Theme):
-    overlays = [Overlay("theme:brand")]
+    overlays = ["theme:brand"]
 ```
+
+Use a `theme:` name here, because a `Path` is relative to the deck that uses the theme.
 
 A deck opts out with `Deck(overlays=[])`, a slide with `Slide(overlays=[])`.
 

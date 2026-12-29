@@ -9,7 +9,6 @@ from lxml import etree
 
 from inkflow import ns
 from inkflow.layout import (
-    AssetKind,
     LayoutInfo,
     PreviewLayer,
     PreviewLayers,
@@ -23,6 +22,7 @@ from inkflow.layout import (
     resolve_parent_path,
     with_preview_layers,
 )
+from inkflow.references import AssetKind
 from inkflow.svgio import parse_svg_file, serialize_svg
 from inkflow.themes import Theme
 

@@ -3,11 +3,13 @@
 Its JSON form is the machine-readable interface for tools and editors, versioned
 as `API_VERSION`. Values are reported as the deck *wrote* them (``None``
 where a slide inherits), so a consumer can tell an override from a default.
+``md`` and ``notes`` are the exception: they give the file that is used, also when
+it was found by the slide's name.
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import asdict, dataclass, fields
 from enum import StrEnum
 from pathlib import Path
@@ -18,23 +20,28 @@ from lxml import etree
 from inkflow.animations import Cue
 from inkflow.assets import AssetRoots, AssetSource
 from inkflow.enums import FrameTarget
-from inkflow.ids import duplicate_id_errors, slide_ids
 from inkflow.layout import (
     SLIDE_NUMBER_ZONE_IDS,
     discover_layouts,
     resolve_chain,
     resolve_default_zone,
 )
-from inkflow.loaders import load_md, resolve_content_src
-from inkflow.manifest import Content, Deck, Inline, Slide
-from inkflow.overlay import Overlay
+from inkflow.manifest import Content, Deck, Slide
 from inkflow.pipeline import (
     SlideSvg,
     infer_slide_title,
     resolve_overlay_chains,
-    resolve_slide_src,
 )
 from inkflow.provenance import SourceLocation, source_location
+from inkflow.references import Overlay, reference_text
+from inkflow.slides import (
+    SlideFileError,
+    find_md,
+    find_notes,
+    find_svg,
+    load_md,
+    name_errors,
+)
 from inkflow.sync import slide_overlays
 from inkflow.titles import resolve_deck_title
 from inkflow.transitions import Transition
@@ -111,17 +118,21 @@ class SlideOutline:
     """Position in ``Deck.slides``, hidden slides included (0-based)."""
     number: int | None
     """Presentation number (1-based); ``None`` for a hidden slide."""
-    id: str
-    """Explicit or inferred. Unique unless ``errors`` reports a duplicate ``id=``."""
+    name: str
+    """Unique unless ``errors`` says otherwise."""
     title: str
     visible: bool
-    src: str
+    svg: str | None
+    """As written, a layout's name or a file's path; ``None`` when the SVG is found by
+    the slide's name."""
     path: str | None
-    """The resolved SVG file; ``None`` when ``src`` does not resolve."""
+    """The SVG file; ``None`` when there is none."""
     parents: list[str]
     """The ``inkflow:parent`` chain, nearest ancestor last."""
     md: ContentRef | None
+    """The Markdown the slide uses, whether written or found by its name."""
     notes: ContentRef | None
+    """The notes the slide uses, whether written or found by its name."""
     transition: ValueOutline | None
     overlays: list[str] | None
     zones: ZonesOutline | None
@@ -151,13 +162,12 @@ class DeckOutline:
 def build_outline(deck: Deck, project_dir: Path, deck_path: Path) -> DeckOutline:
     project_dir = project_dir.resolve()
     deck_path = deck_path.resolve()
-    id_errors = duplicate_id_errors(deck.slides, project_dir)
+    errors = name_errors(deck, project_dir)
 
     outliner = _SlideOutliner.create(deck, project_dir)
     slides: list[SlideOutline] = []
     number = 0
-    ids = slide_ids(deck.slides)
-    for index, (slide, slide_id) in enumerate(zip(deck.slides, ids, strict=True)):
+    for index, slide in enumerate(deck.slides):
         if slide.visible:
             number += 1
         slides.append(
@@ -165,8 +175,7 @@ def build_outline(deck: Deck, project_dir: Path, deck_path: Path) -> DeckOutline
                 slide,
                 index,
                 number if slide.visible else None,
-                slide_id,
-                id_errors.get(slide_id),
+                errors.get(slide.name),
             )
         )
 
@@ -211,24 +220,26 @@ class _SlideOutliner:
         slide: Slide,
         index: int,
         number: int | None,
-        slide_id: str,
-        id_error: str | None,
+        name_error: str | None,
     ) -> SlideOutline:
-        errors: list[str] = [id_error] if id_error is not None else []
+        errors: list[str] = [name_error] if name_error is not None else []
         parsed = self._parsed_markdown(slide, errors)
         path, parents, zones = self._composition(slide, parsed, errors)
-        title = infer_slide_title(slide, slide_id, parsed)
+        title = infer_slide_title(slide, parsed)
+        # The error of a missing ``md`` was already added when it was parsed.
+        md = self._content_ref(slide, slide.md, find_md, [])
+        notes = self._content_ref(slide, slide.notes, find_notes, errors)
         return SlideOutline(
             index=index,
             number=number,
-            id=slide_id,
+            name=slide.name,
             title=title,
             visible=slide.visible,
-            src=slide.src,
+            svg=reference_text(slide.svg) if slide.svg is not None else None,
             path=path,
             parents=parents,
-            md=self._content_ref(slide.md, is_markdown=True),
-            notes=self._content_ref(slide.notes, is_markdown=False),
+            md=md,
+            notes=notes,
             transition=_value_outline(slide.transition),
             overlays=_overlay_srcs(slide.overlays),
             zones=zones,
@@ -241,8 +252,11 @@ class _SlideOutliner:
         self, slide: Slide, errors: list[str]
     ) -> ParsedMarkdown | None:
         try:
-            loaded = load_md(slide.md, self.project_dir)
-        except OSError as exc:
+            loaded = load_md(slide, self.project_dir)
+        except SlideFileError as exc:
+            errors.append(str(exc))
+            return None
+        except (OSError, UnicodeError) as exc:
             errors.append(f"markdown not readable: {exc}")
             return None
         return parse_markdown_zones(loaded.text) if loaded is not None else None
@@ -252,14 +266,11 @@ class _SlideOutliner:
     ) -> tuple[str | None, list[str], ZonesOutline | None]:
         theme = self.deck.theme
         try:
-            src = resolve_slide_src(slide.src, self.project_dir, theme)
+            src = find_svg(slide, self.project_dir, theme)
         except ValueError as exc:
             errors.append(str(exc))
             return None, [], None
         path = self._reference(src)
-        if not src.exists():
-            errors.append(f"source not found: {path}")
-            return path, [], None
         try:
             chain = resolve_chain(src, self.project_dir, theme)
             overlay_chains = resolve_overlay_chains(
@@ -299,18 +310,23 @@ class _SlideOutliner:
         )
         return path, parents, zones
 
-    def _content_ref(self, content: Content, *, is_markdown: bool) -> ContentRef | None:
-        if content is None:
-            return None
-        if isinstance(content, Inline):
+    def _content_ref(
+        self,
+        slide: Slide,
+        written: Content,
+        find: Callable[[Slide, Path], Path | None],
+        errors: list[str],
+    ) -> ContentRef | None:
+        if isinstance(written, str):
             return ContentRef(ContentKind.INLINE, None)
-        if is_markdown:
-            resolved = resolve_content_src(content, self.project_dir)
-        else:
-            resolved = Path(content)
-            if not resolved.is_absolute():
-                resolved = self.project_dir / resolved
-        return ContentRef(ContentKind.FILE, _display_path(resolved, self.project_dir))
+        try:
+            file = find(slide, self.project_dir)
+        except SlideFileError as exc:
+            errors.append(str(exc))
+            return ContentRef(ContentKind.FILE, written.as_posix() if written else None)
+        if file is None:
+            return None
+        return ContentRef(ContentKind.FILE, _display_path(file, self.project_dir))
 
     def _cue_outline(self, cue: Cue) -> CueOutline:
         return CueOutline(
@@ -346,8 +362,10 @@ def _zone_names(zone_ids: Iterable[str]) -> list[str]:
     )
 
 
-def _overlay_srcs(overlays: Sequence[Overlay] | None) -> list[str] | None:
-    return None if overlays is None else [overlay.src for overlay in overlays]
+def _overlay_srcs(
+    overlays: Sequence[Overlay | Path | str] | None,
+) -> list[str] | None:
+    return None if overlays is None else [reference_text(o) for o in overlays]
 
 
 def _value_outline(value: Transition | None) -> ValueOutline | None:

@@ -33,7 +33,7 @@ _DECK_PY = textwrap.dedent("""\
     from inkflow import Deck, Slide
 
     def main():
-        return Deck(slides=[Slide("slides/01.svg")])
+        return Deck(slides=[Slide("01")])
 """)
 
 _SLIDE_SVG = textwrap.dedent("""\
@@ -47,7 +47,7 @@ _OVERLAY_DECK = textwrap.dedent("""\
 
     def main():
         return Deck(
-            slides=[Slide("slides/01.svg")],
+            slides=[Slide("01")],
             overlays=[Overlay("footer")],
         )
 """)
@@ -190,8 +190,8 @@ class TestDeckFallback:
             from inkflow import Deck, Slide
             def main():
                 return Deck(slides=[
-                    Slide("card", md="a.md"),
-                    Slide("card", md="b.md"),
+                    Slide("a", svg="card"),
+                    Slide("b", svg="card"),
                 ])
         """)
         monkeypatch.chdir(tmp_path)
@@ -218,7 +218,7 @@ class TestAdd:
             main, ["svg", "new", "slides/new.svg", "--parent", "builtin:base"]
         )
         assert result.exit_code == 0
-        assert 'Slide("slides/new.svg")' in result.output
+        assert 'Slide("new")' in result.output
         svg = Path("slides/new.svg").read_text(encoding="utf-8")
         assert 'inkflow:parent="builtin:base"' in svg
 
@@ -285,16 +285,16 @@ _PARENTED_SVG = textwrap.dedent("""\
     </svg>
 """)
 
-_DUPLICATE_HIDDEN_ID_DECK = """\
+_DUPLICATE_HIDDEN_NAME_DECK = """\
 from inkflow import Deck, Slide
 
 
 def main() -> Deck:
     return Deck(
         slides=[
-            Slide("slides/01.svg"),
-            Slide("content", id="[/same]", visible=False),
-            Slide("content", id="[/same]", visible=False),
+            Slide("01"),
+            Slide("[same]", visible=False),
+            Slide("[same]", visible=False),
         ],
     )
 """
@@ -302,13 +302,13 @@ def main() -> Deck:
 _MISSING_SRC_DECK = textwrap.dedent("""\
     from inkflow import Deck, Slide
     def main():
-        return Deck(slides=[Slide('slides/missing.svg')])
+        return Deck(slides=[Slide('missing')])
 """)
 
 _AUTOPLAY_CONFLICT_DECK = textwrap.dedent("""\
     from inkflow import Deck, Slide, Video, animations
     def main():
-        return Deck(slides=[Slide('slides/01.svg',
+        return Deck(slides=[Slide('01',
             zones={'media': Video('clip.mp4', autoplay=True)},
             animations=[animations.PlayVideo('media')])])
 """)
@@ -448,7 +448,7 @@ class TestDeckShow:
         document = cast("dict[str, object]", json.loads(result.stdout))
         assert document["api"] == "v0"
         slides = cast("list[dict[str, object]]", document["slides"])
-        assert [slide["src"] for slide in slides] == ["slides/01.svg"]
+        assert [(slide["name"], slide["svg"]) for slide in slides] == [("01", None)]
 
 
 class TestVerify:
@@ -461,14 +461,95 @@ class TestVerify:
         assert result.exit_code == 1
 
     @pytest.mark.usefixtures("project")
+    @pytest.mark.parametrize("command", ["verify", "build", "deck show", "svg sync"])
+    def test_a_mistake_in_deck_py_is_one_line(
+        self, runner: CliRunner, command: str
+    ) -> None:
+        Path("deck.py").write_text(
+            "from inkflow import Deck, Slide\n"
+            + "def main():\n"
+            + "    return Deck(slides=[Slide('title.svg')])\n",
+            encoding="utf-8",
+        )
+        result = runner.invoke(main, command.split())
+        assert result.exit_code == 1
+        assert result.output == (
+            "Error: deck.py:3: slide name 'title.svg' cannot have a file extension. "
+            + 'Write Slide("title")\n'
+        )
+
+    @pytest.mark.usefixtures("project")
+    def test_every_slide_without_its_svg_is_listed(self, runner: CliRunner) -> None:
+        Path("deck.py").write_text(
+            "from inkflow import Deck, Slide\n"
+            + "def main():\n"
+            + "    slides = [Slide('a', svg='no-layout'), Slide('no-file')]\n"
+            + "    return Deck(slides=slides)\n",
+            encoding="utf-8",
+        )
+        result = runner.invoke(main, ["verify"])
+        assert result.exit_code == 1
+        assert "layout 'no-layout' not found" in result.output
+        assert "no-file.svg" in result.output
+
+    @pytest.mark.usefixtures("project")
+    def test_named_file_is_checked_although_another_slide_has_none(
+        self, runner: CliRunner
+    ) -> None:
+        Path("deck.py").write_text(
+            "from inkflow import Deck, Slide\n"
+            + "def main():\n"
+            + "    return Deck(slides=[Slide('no-file'), Slide('01')])\n",
+            encoding="utf-8",
+        )
+        result = runner.invoke(main, ["verify", "slides/01.svg"])
+        assert result.exit_code == 0, result.output
+        assert "01" in result.output
+
+    @pytest.mark.usefixtures("project")
+    @pytest.mark.parametrize("name", ["slides/linked.svg", "slides/01.svg"])
+    def test_named_file_can_be_a_symlink(self, runner: CliRunner, name: str) -> None:
+        Path("slides/linked.svg").symlink_to("01.svg")
+        Path("deck.py").write_text(
+            "from inkflow import Deck, Slide\n"
+            + "def main():\n"
+            + "    return Deck(slides=[Slide('linked', zones={'gone': 'x'})])\n",
+            encoding="utf-8",
+        )
+        result = runner.invoke(main, ["verify", name])
+        assert result.exit_code == 1
+        assert "linked" in result.output
+
+    @pytest.mark.usefixtures("project")
+    def test_named_file_with_a_missing_layout_is_an_error(
+        self, runner: CliRunner
+    ) -> None:
+        Path("slides/01.svg").write_text(
+            _PARENTED_SVG.replace("builtin:base", "gone"), encoding="utf-8"
+        )
+        result = runner.invoke(main, ["verify", "slides/01.svg"])
+        assert result.exit_code == 1
+        assert "gone" in result.output
+
+    @pytest.mark.usefixtures("project")
     @pytest.mark.parametrize("files", [[], ["slides/01.svg"]])
-    def test_duplicate_id_is_found_outside_the_checked_slides(
+    def test_duplicate_name_is_found_outside_the_checked_slides(
         self, runner: CliRunner, files: list[str]
     ) -> None:
-        Path("deck.py").write_text(_DUPLICATE_HIDDEN_ID_DECK, encoding="utf-8")
+        Path("deck.py").write_text(_DUPLICATE_HIDDEN_NAME_DECK, encoding="utf-8")
         result = runner.invoke(main, ["verify", *files])
         assert result.exit_code == 1
-        assert "duplicate id '[/same]'" in result.output
+        assert "2 slides are called '[same]'" in result.output
+
+    @pytest.mark.usefixtures("project")
+    def test_unused_files_are_listed_but_never_fail(self, runner: CliRunner) -> None:
+        assert runner.invoke(main, ["svg", "sync", "slides/01.svg"]).exit_code == 0
+        Path("slides/draft.md").write_text("# Draft", encoding="utf-8")
+        result = runner.invoke(main, ["verify", "--strict"])
+        assert "no slide uses draft.md" in result.output
+        assert result.exit_code == 0
+        named = runner.invoke(main, ["verify", "slides/01.svg"])
+        assert "draft.md" not in named.output
 
     @pytest.mark.usefixtures("project")
     def test_warning_fails_only_with_strict(self, runner: CliRunner) -> None:
@@ -617,6 +698,10 @@ class TestInitScaffold:
         out = tmp_path / "build"
         build_static_html(Path("my-talk/deck.py").resolve(), out)
         assert (out / "index.html").exists()
+        # A misnamed file is no error, so the build alone would not notice one.
+        verified = runner.invoke(main, ["verify", "--strict", "-d", "my-talk/deck.py"])
+        assert verified.exit_code == 0, verified.output
+        assert "no slide uses" not in verified.output
 
     def test_writes_pyproject_with_inkflow_dependency(
         self, runner: CliRunner, tmp_path: Path, monkeypatch: pytest.MonkeyPatch

@@ -8,7 +8,7 @@ export interface EditableFile {
 }
 
 export interface SlideData {
-    id: string;
+    name: string;
     svg: string;
     title: string;
     notes: string;

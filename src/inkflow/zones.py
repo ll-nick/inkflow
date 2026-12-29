@@ -20,6 +20,7 @@ from inkflow.markdown import (
     markdown_to_html,
     render_md_with_steps,
 )
+from inkflow.references import reference_text
 from inkflow.steps import StepResolver
 from inkflow.svgio import SvgElement
 
@@ -50,7 +51,8 @@ _STEPS_BLOCK_RE = re.compile(
 
 @dataclass
 class SlideContent:
-    content: dict[str, TextBox | Media]  # zone-id (e.g. "zone-content") → content
+    # zone-id (e.g. "zone-content") → content, with the text already rendered to HTML
+    content: dict[str, TextBox | Media]
     notes: str
     animations: list[tuple[Animation, int]] = field(default_factory=list)
     """Reveal animations generated for ``::step::`` markers, each paired with its
@@ -197,7 +199,7 @@ def _coerce_value(tp: object, raw: str) -> object:
             return tp(raw)
         if issubclass(tp, bool):  # before int: bool is a subclass of int
             return raw.strip().lower() in ("true", "1", "yes")
-        if issubclass(tp, str):  # str, Easing, Inline — wrap verbatim
+        if issubclass(tp, str):  # str, Easing — wrap verbatim
             return tp(raw)
         if issubclass(tp, int):
             return int(raw)
@@ -478,19 +480,21 @@ def _reroute_zones(
 # ── Public API ────────────────────────────────────────────────────────────────
 
 
-def _resolve_zone_assets(item: TextBox | Media, source: AssetSource) -> TextBox | Media:
-    """Canonicalise the asset references a deck.py zone value carries."""
+def _resolve_zone_value(item: TextBox | Media, source: AssetSource) -> TextBox | Media:
+    """Render a deck.py zone value's text and canonicalise its asset references."""
     if isinstance(item, TextBox):
         if item.text is None:
             return item
-        return replace(item, text=source.html(item.text))
+        return replace(item, text=source.html(markdown_to_html(item.text)))
     resolved = replace(
         item,
-        src=source.ref(item.src),
-        alt_src=None if item.alt_src is None else source.ref(item.alt_src),
+        src=source.ref(reference_text(item.src)),
+        alt_src=None
+        if item.alt_src is None
+        else source.ref(reference_text(item.alt_src)),
     )
     if isinstance(resolved, Video) and resolved.poster is not None:
-        resolved = replace(resolved, poster=source.ref(resolved.poster))
+        resolved = replace(resolved, poster=source.ref(reference_text(resolved.poster)))
     return resolved
 
 
@@ -549,7 +553,7 @@ def build_slide_content(
                 text=deck_source.html(markdown_to_html(val))
             )
         else:
-            result[f"zone-{key}"] = _resolve_zone_assets(val, deck_source)
+            result[f"zone-{key}"] = _resolve_zone_value(val, deck_source)
 
     # base_step now holds the running max across all reveal zones (incl.
     # code-highlight stages); the deck animations=[...] list numbers on from here.

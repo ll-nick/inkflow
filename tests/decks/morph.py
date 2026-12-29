@@ -22,12 +22,12 @@ reverses rather than replaying forwards.
 Also built (not served) by ``tests/test_decks.py`` as a compilation smoke test.
 """
 
-from inkflow import Deck, Inline, Slide, transitions
+from inkflow import Deck, Slide, transitions
 
 # Keyed on the layout class the pipeline derives from the file stem, so it reaches the
 # slide only while that slide is on screen. A ghost that lost its own root would lose
 # this rule with it.
-STYLE = Inline(".layout-morph-context-a #deck-styled { fill: #a6e3a1 }")
+STYLE = ".layout-morph-context-a #deck-styled { fill: #a6e3a1 }"
 
 # Long on purpose: this deck exists to watch the tween.
 SLOW = 3.0
@@ -36,9 +36,9 @@ SLOW = 3.0
 def pair(name: str) -> list[Slide]:
     """The two slides of one case: cut in, then morph across."""
     return [
-        Slide(f"slides/morph-{name}-a.svg", transition=transitions.Cut()),
+        Slide(f"morph-{name}-a", transition=transitions.Cut()),
         Slide(
-            f"slides/morph-{name}-b.svg",
+            f"morph-{name}-b",
             transition=transitions.Morph(duration=SLOW),
         ),
     ]
@@ -47,7 +47,7 @@ def pair(name: str) -> list[Slide]:
 def main() -> Deck:
     return Deck(
         slides=[
-            Slide("slides/title.svg"),
+            Slide("title"),
             *pair("paths"),
             *pair("stroke"),
             *pair("fallback"),

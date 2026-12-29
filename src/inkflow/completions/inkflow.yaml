@@ -95,7 +95,7 @@ commands:
     description: Change the slides of the deck.
     commands:
       - name: remove
-        description: Remove slides from the deck, by id.
+        description: Remove slides from the deck, by name.
         flags:
           -d, --deck=: Path to deck.py
           -n, --dry-run: Show what would change without writing
@@ -107,7 +107,7 @@ commands:
             deck: ["$files([\".py\"])"]
 
       - name: move
-        description: Move a slide in front of or behind another one, by id.
+        description: Move a slide in front of or behind another one, by name.
         flags:
           --before=: Move it in front of this slide
           --after=: Move it behind this slide

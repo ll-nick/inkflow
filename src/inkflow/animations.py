@@ -180,7 +180,7 @@ class Frame(TimedCue):
 
     ```python
     Slide(
-        "diagram.svg",
+        "diagram",
         animations=[
             animations.Frame("ingest", margin=40),
             animations.Frame("storage"),

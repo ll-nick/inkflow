@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from lxml import etree
+
 from inkflow.markdown import (
     _parse_fence_info,  # pyright: ignore[reportPrivateUsage]
     _parse_hl_spec,  # pyright: ignore[reportPrivateUsage]
@@ -185,3 +187,11 @@ class TestRenderMdWithSteps:
     def test_spec_fence_base_step_matches_step_at_entry(self) -> None:
         html, _ = render_md_with_steps("```text {1|2}\na\nb\n```\n", 4)
         assert 'data-base-step="4"' in html
+
+
+class TestSlideLinks:
+    def test_target_is_the_name_as_the_slide_has_it(self) -> None:
+        html = markdown_to_html('[a](<slide:Q&A Übersicht "neu">)')
+        link = etree.fromstring(html).find("a")
+        assert link is not None
+        assert link.get("data-inkflow-slide") == 'Q&A Übersicht "neu"'

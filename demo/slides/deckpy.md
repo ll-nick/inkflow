@@ -8,8 +8,8 @@ def main() -> Deck:
         slides=[
             # A slide can just be an SVG file you drew
             Slide("title"),
-            # Or a layout injected with Markdown content
-            Slide("builtin:content", md="overview"),
+            # Or a layout filled with Markdown, here slides/overview.md
+            Slide("overview", svg="content"),
             # This is how you define the transition and animations for a slide
             Slide(
                 "diagram",

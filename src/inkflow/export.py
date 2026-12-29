@@ -94,7 +94,7 @@ def _slide_refs(slide: SlideData) -> list[str]:
 
 
 def _referenced_assets(slides: list[SlideData]) -> dict[str, str]:
-    """``{ref: slide id}`` for every copyable asset the produced slides reference.
+    """``{ref: slide name}`` for every copyable asset the produced slides reference.
 
     Reading the emitted SVG and notes rather than walking the deck keeps the copy
     step honest: what a slide actually carries is what lands in the output, so a
@@ -102,14 +102,14 @@ def _referenced_assets(slides: list[SlideData]) -> dict[str, str]:
     canonicalised by the pipeline, so it is already project-root relative.
 
     Deduped on the ref, since a layout's or an overlay's image is referenced once
-    per slide. The id is only there to name a slide in a warning, so the first one
-    to reach an asset keeps it: for a ref every slide shares, that is the earliest
-    slide in deck order rather than an arbitrary one.
+    per slide. The name is only there for a warning, so the first one to reach an
+    asset keeps it: for a ref every slide shares, that is the earliest slide in deck
+    order rather than an arbitrary one.
     """
     by_ref: dict[str, str] = {}
     for slide in slides:
         for ref in _slide_refs(slide):
-            by_ref.setdefault(ref, slide["id"])
+            by_ref.setdefault(ref, slide["name"])
     return by_ref
 
 

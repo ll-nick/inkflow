@@ -86,7 +86,6 @@ from inkflow import (
     Deck,
     Image,
     MediaFit,
-    Overlay,
     Slide,
     Video,
     animations,
@@ -97,11 +96,12 @@ from inkflow import (
 def main() -> Deck:
     return Deck(
         # Elements, such as a logo, composited on top of every slide
-        overlays=[Overlay("footer")],
+        overlays=["footer"],
         slides=[
-            # SVG slide: draw freely in any editor, animate elements by id
+            # Every slide has a name, and its files are found by it.
+            # slides/title.svg: draw freely in any editor
             Slide(
-                "title.svg",
+                "title",
                 # Opt a single slide out of the deck's overlays
                 overlays=[],
                 # Animate individual elements by id
@@ -111,9 +111,8 @@ def main() -> Deck:
                 ],
             ),
             Slide(
-                "diagram.svg",
-                # Fill predefined content zones using Markdown
-                md="diagram.md",
+                # slides/diagram.svg, its zones filled with slides/diagram.md
+                "diagram",
                 # Set a transition for this slide
                 transition=transitions.Crossfade(),
                 animations=[
@@ -122,15 +121,15 @@ def main() -> Deck:
                 ],
             ),
             Slide(
+                "photo",
                 # Reuse a built-in, theme or project-local layout
-                "media-right",
-                md="image.md",
+                svg="media-right",
                 # Fill a named zone with an image or a video
                 zones={"media": Image("assets/photo.jpg", fit=MediaFit.COVER)},
             ),
             Slide(
-                "media-left",
-                md="clip.md",
+                "clip",
+                svg="media-left",
                 zones={"media": Video("assets/demo.mp4", autoplay=True, loop=True)},
             ),
         ],

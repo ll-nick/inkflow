@@ -13,19 +13,18 @@ def main() -> Deck:
     return Deck(
         title="My Talk",
         slides=[
-            # 1. A pure SVG you drew. Point a Slide at it and you are done.
-            Slide("title", notes="notes/title.md"),
-            # 2. A built-in layout, its zone filled with Markdown (slides/guide.md).
-            Slide("content", md="guide", notes="notes/guide.md"),
+            # Every slide has a name, and its files are found by it.
+            # 1. A pure SVG you drew: slides/title.svg.
+            Slide("title"),
+            # 2. A built-in layout, its zone filled with slides/guide.md.
+            Slide("guide", svg="content"),
             # 3. Your own SVG: it inherits a themed background via inkflow:parent,
             #    carries its own zone (slides/diagram.md), and animates an element
             #    by id -- here the "Browser" box appears once you click. Open
             #    slides/diagram.svg in Inkscape to see how.
             Slide(
                 "diagram",
-                md="diagram",
                 animations=[animations.FadeIn("box-browser")],
-                notes="notes/diagram.md",
             ),
         ],
     )

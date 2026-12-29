@@ -22,7 +22,6 @@ from typing import TYPE_CHECKING, NamedTuple
 
 from inkflow import colors, loaders
 from inkflow.layout import (
-    AssetKind,
     PreviewLayer,
     PreviewLayers,
     chain_layers,
@@ -32,8 +31,15 @@ from inkflow.layout import (
 from inkflow.logging import logger
 from inkflow.manifest import Deck, Slide
 from inkflow.ns import INKFLOW_PREVIEW, INKFLOW_PREVIEW_OVERLAYS
-from inkflow.overlay import Overlay
-from inkflow.pipeline import resolve_overlay_chains, resolve_slide_src
+from inkflow.pipeline import resolve_overlay_chains
+from inkflow.references import (
+    AssetKind,
+    Overlay,
+    as_overlays,
+    from_attribute,
+    reference_text,
+)
+from inkflow.slides import find_svg
 from inkflow.svgio import SvgElement, parse_svg_file
 
 if TYPE_CHECKING:
@@ -78,7 +84,15 @@ class PreviewContext:
 
 def slide_overlays(slide: Slide, deck_obj: Deck) -> Sequence[Overlay]:
     """The overlays one slide ends up with: its own, else the deck's."""
-    return slide.overlays if slide.overlays is not None else deck_obj.effective_overlays
+    if slide.overlays is not None:
+        return as_overlays(slide.overlays)
+    return deck_obj.effective_overlays
+
+
+def _svg_files(slide: Slide, project_dir: Path, theme: Theme | None) -> list[Path]:
+    """The slide's SVG and the layouts it is built on. Raises if one is missing."""
+    base = find_svg(slide, project_dir, theme)
+    return [base, *resolve_chain(base, project_dir, theme)]
 
 
 def slides_by_file(
@@ -86,14 +100,20 @@ def slides_by_file(
 ) -> dict[Path, list[Slide]]:
     """Map each SVG the deck reaches to the slides backed by it.
 
-    A slide backs its own ``src`` and every layout in that file's ancestor chain,
+    A slide backs its own SVG and every layout in that file's ancestor chain,
     which is what makes a shared layout ambiguous: it is backed by every slide
     using it, and those slides may disagree about chrome.
+
+    Slides whose files are missing back nothing: they must not keep a command from
+    working on the other files, or from creating the missing one.
     """
     backing: dict[Path, list[Slide]] = {}
     for slide in deck_obj.slides:
-        base = resolve_slide_src(slide.src, project_dir, theme)
-        for path in (base, *resolve_chain(base, project_dir, theme)):
+        try:
+            paths = _svg_files(slide, project_dir, theme)
+        except (ValueError, OSError):
+            continue
+        for path in paths:
             backing.setdefault(path.resolve(), []).append(slide)
     return backing
 
@@ -116,7 +136,8 @@ def overlay_files(
         return frozenset(files)
 
     declared = [*deck_obj.effective_overlays]
-    declared += [o for slide in deck_obj.slides for o in (slide.overlays or [])]
+    for slide in deck_obj.slides:
+        declared += as_overlays(slide.overlays or [])
     for chain in resolve_overlay_chains(declared, project_dir, theme):
         files.update(p.resolve() for p in chain)
     return frozenset(files)
@@ -129,11 +150,17 @@ def project_files(deck_obj: Deck, project_dir: Path, theme: Theme | None) -> lis
     (which no slide *is* backed by, yet still want a backdrop and preview styles).
     Built-in and theme layouts, and anything referenced by a path outside the
     project, are left out: they are not the project's to rewrite unless named.
+
+    Raises if a slide's files are missing, so that a sweep never passes for complete.
     """
-    backing = slides_by_file(deck_obj, project_dir, theme)
+    slide_files = [
+        path.resolve()
+        for slide in deck_obj.slides
+        for path in _svg_files(slide, project_dir, theme)
+    ]
     overlays = overlay_files(deck_obj, project_dir, theme)
     found: dict[Path, None] = {}
-    for resolved in [*backing, *sorted(overlays)]:
+    for resolved in [*slide_files, *sorted(overlays)]:
         if resolved.is_relative_to(project_dir):
             found[resolved] = None
     return list(found)
@@ -165,24 +192,29 @@ def is_overlay_file(path: Path, ctx: PreviewContext) -> bool:
 
 
 def _overlay_layers(
-    overlays: Sequence[Overlay], base_dir: Path, ctx: PreviewContext
+    overlays: Sequence[Overlay],
+    base_dir: Path,
+    ctx: PreviewContext,
+    attribute: Sequence[str] | None = None,
 ) -> list[list[PreviewLayer]]:
-    """Resolve overlays to layer lists, each ``[*ancestors, overlay]``."""
+    """Resolve overlays to layer lists, each ``[*ancestors, overlay]``.
+
+    ``attribute`` holds the overlays as the file itself names them, if it does.
+    """
     if not overlays:
         return []
     chains = resolve_overlay_chains(overlays, ctx.project_dir, ctx.theme, base_dir)
+    refs = attribute or [reference_text(overlay) for overlay in overlays]
     return [
-        [*chain_layers(chain[-1], chain[:-1]), PreviewLayer(chain[-1], overlay.src)]
-        for overlay, chain in zip(overlays, chains, strict=True)
+        [*chain_layers(chain[-1], chain[:-1]), PreviewLayer(chain[-1], ref)]
+        for ref, chain in zip(refs, chains, strict=True)
     ]
 
 
-def _attribute_overlays(root: SvgElement) -> list[Overlay] | None:
+def _attribute_overlays(root: SvgElement) -> list[str] | None:
     """Rule 1: the ``inkflow:preview-overlays`` attribute, or None when absent."""
     declared = root.get(INKFLOW_PREVIEW_OVERLAYS)
-    if declared is None:
-        return None
-    return [Overlay(name) for name in declared.split()]
+    return declared.split() if declared is not None else None
 
 
 def _unanimous_overlays(
@@ -219,7 +251,9 @@ def resolve_overlay_preview(
     """
     declared = _attribute_overlays(root if root is not None else parse_svg_file(path))
     if declared is not None:
-        return _overlay_layers(declared, path.parent, ctx), PreviewRule.ATTRIBUTE
+        overlays = [from_attribute(text, Overlay) for text in declared]
+        layers = _overlay_layers(overlays, path.parent, ctx, declared)
+        return layers, PreviewRule.ATTRIBUTE
     if ctx.deck is None or ctx.project_dir is None:
         return [], PreviewRule.NO_DECK
     if is_overlay_file(path, ctx):

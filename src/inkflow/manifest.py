@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import TypeAlias
 
 from inkflow.animations import Cue
@@ -13,60 +14,44 @@ from inkflow.enums import (
     Muted,
     VAlign,
 )
-from inkflow.overlay import Overlay
-from inkflow.provenance import SourceTracked
+from inkflow.provenance import DeckError, SourceTracked
+from inkflow.references import (
+    AssetKind,
+    Layout,
+    Overlay,
+    as_overlays,
+    name_problem,
+    overlays_problem,
+    reference_problem,
+    style_problem,
+)
 from inkflow.themes import Builtin, Theme
 from inkflow.transitions import Transition
 
-# ── Content marker ────────────────────────────────────────────────────────────
-
-
-class Inline(str):
-    """Marks a string as literal content rather than a file path.
-
-    Fields typed as ``Content`` interpret a bare ``str`` as a file path to read.
-    Wrapping the value in ``Inline(...)`` signals that the string itself is the
-    content — rendered as Markdown for ``notes``/``md``, or used as CSS for
-    ``style``/``extra_style``.
-
-    ``Inline`` subclasses ``str``, so ``isinstance(Inline("x"), str)`` is ``True``
-    and it compares equal to its content. The distinction only matters at pipeline
-    resolution time.
-
-    ```python
-    Slide("content", notes=Inline("Talk through the diagram."))
-    Slide("content", md=Inline("# Quick slide\\n\\nNo .md file needed."))
-    Deck(style=Inline("rect { fill: red; }"))
-    ```
-    """
-
-
-Content: TypeAlias = "str | Inline | None"
-"""A field that accepts either a file path or literal content.
-
-A bare ``str`` is treated as a path to read; an ``Inline`` value is used
-verbatim. ``None`` means "nothing". Used by ``Slide.md``, ``Slide.notes``,
-``Slide.extra_style``, and ``Deck.style``.
-"""
-
 # ── Content types ─────────────────────────────────────────────────────────────
+
+Content: TypeAlias = Path | str | None
+"""Text for a slide or deck: a ``Path`` is a file to read, relative to ``deck.py``, and
+a ``str`` is the text itself. ``None`` means "not set". Used by ``Slide.md``,
+``Slide.notes``, ``Slide.extra_style``, and ``Deck.style``.
+"""
 
 
 @dataclass
 class TextBox(SourceTracked):
     """Explicit text content and alignment for a named zone in an SVG slide.
 
-    Pass it as a value in a slide's ``zones`` dict to inject HTML into that zone
-    with alignment control. Each alignment param defaults to ``None``, meaning
+    Pass it as a value in a slide's ``zones`` dict to fill that zone with
+    text and control its alignment. Each alignment param defaults to ``None``, meaning
     "defer to the layout's CSS variable".
 
     ```python
-    TextBox(text="<p>My content</p>", align=Align.CENTER, valign=VAlign.CENTER)
+    TextBox("**Thank you!**", align=Align.CENTER, valign=VAlign.CENTER)
     ```
     """
 
     text: str | None = None
-    """HTML content to inject into the zone."""
+    """Inline Markdown, like a plain string in ``zones``."""
     align: Align | None = None
     """Horizontal text alignment. ``None`` defers to the layout CSS variable."""
     valign: VAlign | None = None
@@ -84,9 +69,10 @@ class _MediaBase(SourceTracked):
     union + ``isinstance``) and is not part of the public API.
     """
 
-    src: str
-    """Path to a media file, or a URL."""
-    alt_src: str | None = None
+    src: Path | str
+    """The media file, relative to ``deck.py``, or a URL. A file can be a string or a
+    ``Path``."""
+    alt_src: Path | str | None = None
     """Alternative source used in the other color mode."""
     fit: MediaFit = MediaFit.CONTAIN
     """CSS ``object-fit`` value."""
@@ -105,7 +91,7 @@ class Image(_MediaBase):
     Pass it as a value in a slide's ``zones`` dict to inject it into that zone.
 
     ```python
-    Slide("content", md="bullets", zones={"media": Image("photo.jpg")})
+    Slide("bullets", svg="content", zones={"media": Image("photo.jpg")})
     ```
     """
 
@@ -120,8 +106,8 @@ class Video(_MediaBase):
 
     ```python
     Slide(
-        "media-right",
-        md="feature",
+        "feature",
+        svg="media-right",
         zones={"media": Video("demo.mp4", autoplay=True, loop=True)},
     )
     ```
@@ -137,8 +123,8 @@ class Video(_MediaBase):
     mutes."""
     loop: bool = False
     """Restart from ``start`` when the clip ends."""
-    poster: str | None = None
-    """Path/URL of a still image shown before playback begins."""
+    poster: Path | str | None = None
+    """File or URL of a still image shown before playback begins."""
     start: float | None = None
     """Trim-in time in seconds (temporal trim, distinct from the spatial
     ``fit``/``align`` crop)."""
@@ -165,38 +151,45 @@ alignment and padding control; an ``Image`` or ``Video`` injects media.
 class Slide(SourceTracked):
     """A single slide.
 
-    ``src`` is a reference to an SVG file. Any SVG can define named zones, and
-    if it does, ``md``/``zones`` inject content into them — whether that SVG is
-    a one-off slide in ``slides/`` or a reusable layout in ``layouts/`` shared
-    across many slides.
+    Every slide has a unique ``name``, and its files are found by it:
+    ``slides/<name>.svg``, ``slides/<name>.md`` and ``notes/<name>.md``. Set ``svg``,
+    ``md`` or ``notes`` to use something else. In every field a ``Path`` is a file,
+    relative to ``deck.py``, while a string is a layout's name or the text itself.
 
-    Markdown content can link to another slide by id with the ``slide:`` scheme
+    Any SVG can define named zones, and if it does, ``md``/``zones`` inject content
+    into them — whether that SVG is the slide's own drawing in ``slides/`` or a
+    reusable layout in ``layouts/`` shared across many slides.
+
+    Markdown content can link to another slide by name with the ``slide:`` scheme
     (``[overview](slide:overview)``); clicking it jumps to that slide with a cut
-    transition. Unresolved ids are silently ignored.
+    transition. Links to a name that no slide has are silently ignored.
 
     ```python
-    # One-off SVG with animations, no zones
+    # slides/title.svg, and slides/title.md and notes/title.md if they exist
     Slide("title", animations=[animations.FadeIn("headline")])
 
-    # Reusable layout with Markdown-filled zones
-    Slide("content", md="bullets", zones={"media": Image("photo.jpg")})
+    # A layout, filled with slides/agenda.md
+    Slide("agenda", svg="content", zones={"media": Image("photo.jpg")})
+
+    # Other files, and text written right here
+    Slide("results", svg=Path("figures/plot.svg"), notes="Explain the axes.")
     ```
     """
 
-    src: str
-    """Reference to the slide's SVG file. A bare name (e.g. ``"content"``) is
-    looked up in ``slides/`` first, then searched across layouts (project →
-    theme → built-in); prefix with ``local:``, ``theme:``, or ``builtin:`` to
-    pin to one of those directly."""
-    id: str | None = None
-    """Stable identifier, used as the ``slide:`` link target. Auto-inferred from the
-    ``.md`` filename stem or the ``src`` stem when unset, with ``-2``, ``-3``, …
-    appended if another slide already has that id. Setting the same ``id`` on two
-    slides is an error, even if one of them is hidden. Commands such as
-    ``inkflow slide move`` need it on slides that would otherwise share a name."""
+    name: str
+    """The slide's name, unique in the deck, hidden slides included. It finds the
+    slide's files and is the target of ``slide:`` links. It cannot contain ``/``,
+    ``\\`` or ``:``, or end in ``.svg`` or ``.md``."""
+    svg: Layout | Path | str | None = None
+    """The SVG the slide is built on. ``None`` means ``slides/<name>.svg``, which has
+    to exist. A string (``"content"``) is the name of a layout, searched in the
+    project, then the theme, then the built-in ones; prefix it with ``local:``,
+    ``theme:``, or ``builtin:`` to pin it to one of those. A ``Path`` is an SVG file,
+    relative to ``deck.py``."""
     md: Content = None
-    """Path to a ``.md`` file, or ``Inline("...")`` for inline Markdown. Content is
-    routed into ``src``'s zones, if it defines any."""
+    """The slide's Markdown, routed into the zones of its SVG. ``None`` means
+    ``slides/<name>.md``, if it exists. A ``Path`` is another file, relative to
+    ``deck.py``; a string is the Markdown itself, and ``""`` ignores the file."""
     zones: dict[str, ZoneContent] = field(default_factory=dict)
     """Per-zone overrides. Keys are zone names without the ``zone-`` prefix; values
     are ``ZoneContent`` (inline Markdown ``str``, ``TextBox``, or
@@ -206,23 +199,35 @@ class Slide(SourceTracked):
     reveals in the content."""
     transition: Transition | None = None
     """Transition into this slide. ``None`` inherits the deck default."""
-    overlays: Sequence[Overlay] | None = None
-    """Chrome composited on top of this slide, in paint order. ``None`` inherits the
-    deck's overlays; ``[]`` opts this slide out of all chrome."""
+    overlays: Sequence[Overlay | Path | str] | None = None
+    """Chrome composited on top of this slide, in paint order, each given as for
+    ``Overlay``. ``None`` inherits the deck's overlays; ``[]`` opts this slide out of
+    all chrome."""
     extra_style: Content = None
-    """CSS appended to the deck style for this slide. A bare ``str`` is a file path;
-    ``Inline(...)`` is a literal CSS string."""
+    """CSS appended to the deck style for this slide. A ``Path`` is a file, relative to
+    ``deck.py``; a string is the CSS itself."""
     title: str | None = None
-    """Optional slide title. Auto-inferred from the filename or a leading
-    ``# heading`` when unset."""
+    """Optional slide title. Inferred from a leading ``# heading`` or the slide's
+    name when unset."""
     notes: Content = None
-    """Speaker notes rendered as Markdown. A bare ``str`` is a file path;
-    ``Inline("...")`` is literal content. Concatenated with any ``::notes::`` marker
-    in the Markdown file."""
+    """Speaker notes rendered as Markdown. ``None`` means ``notes/<name>.md``, if it
+    exists. A ``Path`` is another file, relative to ``deck.py``; a string is the text
+    itself, and ``""`` ignores the file. Concatenated with any
+    ``::notes::`` marker in the slide's Markdown."""
     visible: bool = True
     """When ``False``, the slide is excluded from the presentation entirely."""
     font_size: int | None = None
     """Per-slide base font size in px. ``None`` inherits ``Deck.font_size``."""
+
+    def __post_init__(self) -> None:
+        problem = (
+            name_problem(self.name)
+            or reference_problem(self.svg, AssetKind.LAYOUT)
+            or overlays_problem(self.overlays)
+            or style_problem("extra_style", self.extra_style)
+        )
+        if problem is not None:
+            raise DeckError(problem, self)
 
 
 @dataclass
@@ -257,17 +262,17 @@ class Deck(SourceTracked):
     """The ordered slide list."""
     transition: Transition | None = None
     """Default transition for all slides. ``None`` defers to the theme's default."""
-    overlays: Sequence[Overlay] | None = None
-    """Chrome composited on top of every slide, in paint order. ``None`` defers to
-    the theme's overlays; ``[]`` means none."""
+    overlays: Sequence[Overlay | Path | str] | None = None
+    """Chrome composited on top of every slide, in paint order, each given as for
+    ``Overlay``. ``None`` defers to the theme's overlays; ``[]`` means none."""
     theme: Theme = field(default_factory=Builtin)
     """The deck's theme. Defaults to the built-in Catppuccin theme. Subclass
     ``Theme`` (or ``Builtin``) and pass an instance to restyle the deck."""
     mode: ColorMode | None = None
     """Dark or light color mode. ``None`` defers to the theme's ``mode``."""
     style: Content = None
-    """CSS injected into every slide. A bare ``str`` is a file path; ``Inline(...)``
-    is a literal CSS string."""
+    """CSS injected into every slide. A ``Path`` is a file, relative to ``deck.py``;
+    a string is the CSS itself."""
     font_size: int | None = None
     """Base font size for zone content, in px. ``None`` defers to the theme."""
     embed_fonts: bool = True
@@ -275,6 +280,14 @@ class Deck(SourceTracked):
     title: str | None = None
     """Presentation title, used for the browser tab, static build page, and PDF
     metadata. ``None`` infers a title from the project directory name."""
+
+    def __post_init__(self) -> None:
+        problem = overlays_problem(self.overlays) or style_problem("style", self.style)
+        if problem is not None:
+            raise DeckError(problem, self)
+        problem = overlays_problem(self.theme.overlays)
+        if problem is not None:
+            raise DeckError(f"theme {self.theme.name!r}: {problem}", self)
 
     @property
     def effective_mode(self) -> ColorMode:
@@ -294,4 +307,6 @@ class Deck(SourceTracked):
     @property
     def effective_overlays(self) -> Sequence[Overlay]:
         """Resolved default overlays: the deck value, else the theme's."""
-        return self.overlays if self.overlays is not None else self.theme.overlays
+        return as_overlays(
+            self.overlays if self.overlays is not None else self.theme.overlays
+        )

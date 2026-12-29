@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from pathlib import Path
+
 from inkflow.animations import Animation, Bounce, Cue, FadeIn, PlayVideo, SlideIn
 from inkflow.enums import (
     Align,
@@ -15,7 +17,6 @@ from inkflow.enums import (
 from inkflow.manifest import (
     Deck,
     Image,
-    Inline,
     Media,
     Slide,
     TextBox,
@@ -64,7 +65,7 @@ def test_trigger_presets_and_pin() -> None:
 
 
 def test_slide_animations_default_empty() -> None:
-    assert Slide(src="test.svg").animations == []
+    assert Slide("test").animations == []
 
 
 def test_deck_defaults() -> None:
@@ -150,11 +151,11 @@ def test_deck_transition_stored() -> None:
 
 
 def test_slide_transition_default_none() -> None:
-    assert Slide(src="x.svg").transition is None
+    assert Slide("x").transition is None
 
 
 def test_slide_transition_stored() -> None:
-    slide = Slide(src="x.svg", transition=Cut())
+    slide = Slide("x", transition=Cut())
     assert isinstance(slide.transition, Cut)
 
 
@@ -231,15 +232,15 @@ def test_muted_members() -> None:
 
 
 def test_slide_zones_defaults_empty() -> None:
-    assert Slide(src="x.svg").zones == {}
+    assert Slide("x").zones == {}
 
 
 def test_slide_extra_style_default_none() -> None:
-    assert Slide(src="x.svg").extra_style is None
+    assert Slide("x").extra_style is None
 
 
 def test_slide_md_defaults_none() -> None:
-    assert Slide(src="x.svg").md is None
+    assert Slide("x").md is None
 
 
 def test_deck_style_defaults_none() -> None:
@@ -247,11 +248,11 @@ def test_deck_style_defaults_none() -> None:
 
 
 def test_deck_style_stored() -> None:
-    assert Deck(style="styles.css").style == "styles.css"
+    assert Deck(style=Path("styles.css")).style == Path("styles.css")
 
 
 def test_deck_style_inline() -> None:
-    assert Deck(style=Inline("body { color: red; }")).style == "body { color: red; }"
+    assert Deck(style="body { color: red; }").style == "body { color: red; }"
 
 
 def test_deck_font_size_defers_to_theme() -> None:
@@ -265,9 +266,9 @@ def test_deck_font_size_stored() -> None:
 
 
 def test_slide_md_field() -> None:
-    s = Slide("layouts/bullets.svg", md="slides/05.md")
-    assert s.src == "layouts/bullets.svg"
-    assert s.md == "slides/05.md"
+    s = Slide("bullets", svg=Path("layouts/bullets.svg"), md=Path("slides/05.md"))
+    assert s.svg == Path("layouts/bullets.svg")
+    assert s.md == Path("slides/05.md")
     assert s.animations == []
     assert s.transition is None
     assert s.extra_style is None
@@ -275,23 +276,17 @@ def test_slide_md_field() -> None:
 
 def test_slide_animations_stored() -> None:
     anim = FadeIn("logo")
-    s = Slide("layout.svg", animations=[anim])
+    s = Slide("layout", animations=[anim])
     assert s.animations == [anim]
 
 
 def test_slide_zones_stored() -> None:
-    s = Slide("layout.svg", zones={"image": Image("photo.png"), "label": "hello"})
+    s = Slide("layout", zones={"image": Image("photo.png"), "label": "hello"})
     assert isinstance(s.zones["image"], Media)
     assert s.zones["label"] == "hello"
 
 
 # ── New type tests ────────────────────────────────────────────────────────────
-
-
-def test_inline_is_str() -> None:
-    i = Inline("hello")
-    assert isinstance(i, str)
-    assert i == "hello"
 
 
 def test_direction_values() -> None:
@@ -324,11 +319,3 @@ def test_mediaalign_values() -> None:
 def test_colormode_values() -> None:
     assert ColorMode.DARK == "dark"
     assert ColorMode.LIGHT == "light"
-
-
-def test_slide_id_default_is_none() -> None:
-    assert Slide(src="cover").id is None
-
-
-def test_slide_id_explicit() -> None:
-    assert Slide(src="cover", id="my-cover").id == "my-cover"
