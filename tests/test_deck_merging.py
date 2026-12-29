@@ -10,7 +10,6 @@ from inkflow import edits
 from inkflow.deck_merging import DeckDraft, MergeError
 from inkflow.deck_writer import DeckModule
 from inkflow.edits import Edit
-from inkflow.ids import slide_name
 from inkflow.logging import collect_logs
 from inkflow.manifest import Deck
 
@@ -26,7 +25,7 @@ def _draft(module: DeckModule) -> DeckDraft:
 
 
 def _names(deck: Deck) -> list[str]:
-    return [slide_name(slide) for slide in deck.slides]
+    return [slide.name for slide in deck.slides]
 
 
 def _in_main(entries: str, prelude: str = "") -> str:

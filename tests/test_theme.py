@@ -6,12 +6,15 @@ from pathlib import Path
 
 import pytest
 
-from inkflow import ColorMode, Palette, Theme, Typography
+from inkflow import ColorMode, Deck, Inline, Palette, Slide, Theme, Typography, sync
+from inkflow.outline import build_outline
+from inkflow.slides import find_svg
 from inkflow.themes import (
     Builtin,
     _css_var,  # pyright: ignore[reportPrivateUsage]
 )
 from inkflow.transitions import Cut
+from inkflow.verify import verify_slide
 
 
 class TestTokenDataclasses:
@@ -124,3 +127,43 @@ class TestCssVar:
         assert _css_var("body_font") == "--inkflow-body-font"
         assert _css_var("text_muted") == "--inkflow-text-muted"
         assert _css_var("accent") == "--inkflow-accent"
+
+
+def test_theme_layouts_are_found_outside_the_build_too(
+    tmp_path: Path, dir_theme: Callable[[Path], Theme]
+) -> None:
+    layout = tmp_path / "theme" / "layouts" / "wide.svg"
+    layout.parent.mkdir(parents=True)
+    layout.write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10">'
+        + '<rect id="zone-content" width="10" height="10"/></svg>',
+        encoding="utf-8",
+    )
+    project = tmp_path / "project"
+    (project / "slides").mkdir(parents=True)
+    own = project / "slides" / "own.svg"
+    own.write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkflow="urn:inkflow" '
+        + 'inkflow:parent="wide" viewBox="0 0 10 10"/>',
+        encoding="utf-8",
+    )
+    theme = dir_theme(tmp_path / "theme")
+    slides = [
+        Slide("a", svg="theme:wide", md=Inline("Hi")),
+        Slide("b", svg="wide", md=Inline("Hi")),
+        Slide("own", md=Inline("Hi")),
+    ]
+    deck = Deck(slides=slides, theme=theme)
+
+    assert sync.slides_by_file(deck, project, theme) == {
+        layout.resolve(): slides,
+        own.resolve(): [slides[2]],
+    }
+    context = sync.build_context(deck, project, theme, dark_mode=True)
+    for slide in slides:
+        levels = [level for level, _ in verify_slide(slide, project, theme, context)]
+        assert "error" not in levels
+    outline = build_outline(deck, project, project / "deck.py")
+    assert [slide.errors for slide in outline.slides] == [[], [], []]
+    with pytest.raises(ValueError, match="'wide' is a layout"):
+        _ = find_svg(Slide("wide"), project, theme)

@@ -24,8 +24,8 @@ class Overlay(SourceTracked):
     Deck(
         overlays=[Overlay("footer"), Overlay("logo")],
         slides=[
-            Slide("title.svg", overlays=[]),   # no chrome on the title
-            Slide("content", md="intro.md"),   # inherits the deck's two
+            Slide("title", overlays=[]),   # no chrome on the title
+            Slide("intro", svg="content"),   # inherits the deck's two
         ],
     )
     ```

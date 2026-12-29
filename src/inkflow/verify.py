@@ -9,7 +9,6 @@ from inkflow.clean import clean_inkscape_tree
 from inkflow.enums import FrameTarget
 from inkflow.layout import (
     are_preview_layers_current,
-    discover_layouts,
     resolve_chain,
     resolve_default_zone,
 )
@@ -52,12 +51,11 @@ def composed_svg_ids(
 
 def _check_files(slide: Slide, project_dir: Path) -> list[Issue]:
     issues: list[Issue] = []
-    md = find_md(slide, project_dir)
-    if md is not None and not md.exists():
-        issues.append(("error", f"markdown not found: {slide.md}"))
-    notes = find_notes(slide, project_dir)
-    if notes is not None and not notes.exists():
-        issues.append(("error", f"notes file not found: {slide.notes}"))
+    for find in (find_md, find_notes):
+        try:
+            _ = find(slide, project_dir)
+        except ValueError as exc:
+            issues.append(("error", str(exc)))
     return issues
 
 
@@ -87,23 +85,22 @@ def _check_zones(slide: Slide, project_dir: Path, zone_ids: set[str]) -> list[Is
         zone_full = f"zone-{zone_key}"
         if zone_full not in zone_ids:
             issues.append(("error", f"zone #{zone_full} not found in layout"))
-    if slide.md is not None:
-        try:
-            md = load_md(slide, project_dir)
-        except (FileNotFoundError, OSError):
-            md = None
-        if md is not None:
-            parsed = parse_markdown_zones(md.text)
-            for zone_name in parsed.zones:
-                if zone_name == "notes":
+    try:
+        md = load_md(slide, project_dir)
+    except (OSError, ValueError):
+        md = None
+    if md is not None:
+        parsed = parse_markdown_zones(md.text)
+        for zone_name in parsed.zones:
+            if zone_name == "notes":
+                continue
+            zone_full = f"zone-{zone_name}"
+            if zone_full not in zone_ids:
+                if zone_name in parsed.auto_zones:
                     continue
-                zone_full = f"zone-{zone_name}"
-                if zone_full not in zone_ids:
-                    if zone_name in parsed.auto_zones:
-                        continue
-                    issues.append(
-                        ("error", f"zone #{zone_full} (from markdown) not in layout")
-                    )
+                issues.append(
+                    ("error", f"zone #{zone_full} (from markdown) not in layout")
+                )
     return issues
 
 
@@ -144,11 +141,9 @@ def _check_default_zone(
     zone_ids: set[str],
     default_zone: str,
 ) -> list[Issue]:
-    if slide.md is None:
-        return []
     try:
         md = load_md(slide, project_dir)
-    except (FileNotFoundError, OSError):
+    except (OSError, ValueError):
         return []
     if md is None:
         return []
@@ -209,25 +204,6 @@ def _check_sync(src: Path, preview: PreviewContext) -> list[Issue]:
     return []
 
 
-def _unresolved_src_issue(src: str, project_dir: Path, theme: Theme | None) -> Issue:
-    """Author-facing issue for an unresolvable ``Slide.src``.
-
-    A bare, suffix-less name is a layout reference, so list the layouts actually
-    available across the project, theme, and built-in dirs to guide the fix.
-    """
-    p = Path(src)
-    is_layout_ref = (
-        len(p.parts) == 1
-        and not p.suffix
-        and not src.startswith(("local:", "theme:", "builtin:", "./", "../"))
-    )
-    if not is_layout_ref:
-        return ("error", f"source not found: {src}")
-    available = sorted({lp.stem for _, lp in discover_layouts(project_dir, theme)})
-    listed = ", ".join(available) or "(none)"
-    return ("error", f"layout '{src}' not found. Available: {listed}")
-
-
 def verify_slide(
     slide: Slide,
     project_dir: Path,
@@ -243,10 +219,8 @@ def verify_slide(
     """
     try:
         src = find_svg(slide, project_dir, theme)
-    except ValueError:
-        return [_unresolved_src_issue(slide.src, project_dir, theme)]
-    if not src.exists():
-        return [("error", f"source not found: {src}")]
+    except ValueError as exc:
+        return [("error", str(exc))]
 
     issues = _check_files(slide, project_dir)
 

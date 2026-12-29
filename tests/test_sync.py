@@ -51,7 +51,7 @@ class TestOverlayRules:
             tmp_path / "slides" / "01.svg",
             attrs='inkflow:parent="content" inkflow:preview-overlays="logo"',
         )
-        deck = Deck(slides=[Slide("slides/01.svg")], overlays=[Overlay("footer")])
+        deck = Deck(slides=[Slide("01")], overlays=[Overlay("footer")])
         layers, rule = sync.resolve_overlay_preview(slide, _ctx(tmp_path, deck))
         assert rule is PreviewRule.ATTRIBUTE
         assert _overlay_refs(layers) == ["logo"]
@@ -62,7 +62,7 @@ class TestOverlayRules:
             tmp_path / "slides" / "01.svg",
             attrs='inkflow:parent="content" inkflow:preview-overlays=""',
         )
-        deck = Deck(slides=[Slide("slides/01.svg")], overlays=[Overlay("footer")])
+        deck = Deck(slides=[Slide("01")], overlays=[Overlay("footer")])
         layers, rule = sync.resolve_overlay_preview(slide, _ctx(tmp_path, deck))
         assert rule is PreviewRule.ATTRIBUTE
         assert layers == []
@@ -70,7 +70,7 @@ class TestOverlayRules:
     def test_unanimous_slides(self, tmp_path: Path) -> None:
         _project(tmp_path)
         deck = Deck(
-            slides=[Slide("slides/01.svg"), Slide("slides/02.svg")],
+            slides=[Slide("01"), Slide("02")],
             overlays=[Overlay("footer")],
         )
         ctx = _ctx(tmp_path, deck)
@@ -80,9 +80,7 @@ class TestOverlayRules:
 
     def test_unanimous_opt_out(self, tmp_path: Path) -> None:
         _project(tmp_path)
-        deck = Deck(
-            slides=[Slide("slides/01.svg", overlays=[])], overlays=[Overlay("footer")]
-        )
+        deck = Deck(slides=[Slide("01", overlays=[])], overlays=[Overlay("footer")])
         ctx = _ctx(tmp_path, deck)
         layers, rule = sync.resolve_overlay_preview(tmp_path / "slides" / "01.svg", ctx)
         assert rule is PreviewRule.SLIDES
@@ -94,8 +92,8 @@ class TestOverlayRules:
         _project(tmp_path)
         deck = Deck(
             slides=[
-                Slide("slides/01.svg", overlays=[Overlay("footer")]),
-                Slide("slides/02.svg", overlays=[Overlay("local:footer")]),
+                Slide("01", overlays=[Overlay("footer")]),
+                Slide("02", overlays=[Overlay("local:footer")]),
             ]
         )
         ctx = _ctx(tmp_path, deck)
@@ -106,7 +104,7 @@ class TestOverlayRules:
     def test_disagreeing_slides_fall_back_to_deck(self, tmp_path: Path) -> None:
         _project(tmp_path)
         deck = Deck(
-            slides=[Slide("slides/01.svg", overlays=[]), Slide("slides/02.svg")],
+            slides=[Slide("01", overlays=[]), Slide("02")],
             overlays=[Overlay("footer")],
         )
         ctx = _ctx(tmp_path, deck)
@@ -118,13 +116,13 @@ class TestOverlayRules:
     def test_unbacked_file_falls_back_to_deck(self, tmp_path: Path) -> None:
         _project(tmp_path)
         orphan = _svg(tmp_path / "slides" / "unused.svg")
-        deck = Deck(slides=[Slide("slides/01.svg")], overlays=[Overlay("footer")])
+        deck = Deck(slides=[Slide("01")], overlays=[Overlay("footer")])
         _, rule = sync.resolve_overlay_preview(orphan, _ctx(tmp_path, deck))
         assert rule is PreviewRule.DECK
 
     def test_overlay_file_gets_no_chrome(self, tmp_path: Path) -> None:
         _project(tmp_path)
-        deck = Deck(slides=[Slide("slides/01.svg")], overlays=[Overlay("footer")])
+        deck = Deck(slides=[Slide("01")], overlays=[Overlay("footer")])
         ctx = _ctx(tmp_path, deck)
         footer = tmp_path / "overlays" / "footer.svg"
         layers, rule = sync.resolve_overlay_preview(footer, ctx)
@@ -135,9 +133,7 @@ class TestOverlayRules:
         # Parked outside the convention, so only the deck reference identifies it.
         _project(tmp_path)
         chrome = _svg(tmp_path / "chrome" / "badge.svg")
-        deck = Deck(
-            slides=[Slide("slides/01.svg")], overlays=[Overlay("./chrome/badge")]
-        )
+        deck = Deck(slides=[Slide("01")], overlays=[Overlay("./chrome/badge")])
         _, rule = sync.resolve_overlay_preview(chrome, _ctx(tmp_path, deck))
         assert rule is PreviewRule.OVERLAY_FILE
 
@@ -169,7 +165,7 @@ class TestBackdrop:
         overlay = _svg(
             tmp_path / "overlays" / "footer.svg", attrs='inkflow:preview="content"'
         )
-        deck = Deck(slides=[Slide("slides/01.svg")], overlays=[Overlay("footer")])
+        deck = Deck(slides=[Slide("01")], overlays=[Overlay("footer")])
         plan = sync.plan_preview(overlay, _ctx(tmp_path, deck))
         assert [layer.path.stem for layer in plan.layers.behind] == ["base", "content"]
         assert plan.backdrop is not None and plan.backdrop.ref == "content"
@@ -182,7 +178,7 @@ class TestBackdrop:
         _project(tmp_path)
         _svg(tmp_path / "layouts" / "base.svg", body='<rect id="bg"/>')
         overlay = tmp_path / "overlays" / "logo.svg"
-        deck = Deck(slides=[Slide("slides/01.svg")])
+        deck = Deck(slides=[Slide("01")])
         plan = sync.plan_preview(overlay, _ctx(tmp_path, deck))
         assert plan.layers.behind == []
         assert plan.backdrop is None
@@ -195,7 +191,7 @@ class TestBackdrop:
             tmp_path / "overlays" / "logo.svg",
             attrs='inkflow:preview="../slides/01.svg"',
         )
-        deck = Deck(slides=[Slide("slides/01.svg")])
+        deck = Deck(slides=[Slide("01")])
         plan = sync.plan_preview(overlay, _ctx(tmp_path, deck))
         # The slide's own layout chain comes with it, exactly as when editing it.
         assert [layer.path.name for layer in plan.layers.behind] == [
@@ -211,7 +207,7 @@ class TestBackdrop:
             tmp_path / "overlays" / "footer.svg",
             attrs='inkflow:parent="brand" inkflow:preview="base"',
         )
-        deck = Deck(slides=[Slide("slides/01.svg")])
+        deck = Deck(slides=[Slide("01")])
         plan = sync.plan_preview(overlay, _ctx(tmp_path, deck))
         assert [layer.path.stem for layer in plan.layers.behind] == ["base", "brand"]
 
@@ -220,7 +216,7 @@ class TestBackdrop:
         overlay = _svg(
             tmp_path / "overlays" / "logo.svg", attrs='inkflow:preview="nope"'
         )
-        deck = Deck(slides=[Slide("slides/01.svg")])
+        deck = Deck(slides=[Slide("01")])
         plan = sync.plan_preview(overlay, _ctx(tmp_path, deck))
         assert plan.layers.behind == []
 
@@ -229,7 +225,7 @@ class TestSyncOp:
     def test_slide_gets_layout_and_overlay_layers(self, tmp_path: Path) -> None:
         _project(tmp_path)
         slide = tmp_path / "slides" / "01.svg"
-        deck = Deck(slides=[Slide("slides/01.svg")], overlays=[Overlay("footer")])
+        deck = Deck(slides=[Slide("01")], overlays=[Overlay("footer")])
         svg.sync(svg.SvgSyncRequest((slide,)), OpContext(deck, tmp_path)).apply()
         content = slide.read_text(encoding="utf-8")
         assert "layout-src" in content
@@ -243,7 +239,7 @@ class TestSyncOp:
 
         _project(tmp_path)
         slide = tmp_path / "slides" / "01.svg"
-        deck = Deck(slides=[Slide("slides/01.svg")], overlays=[Overlay("footer")])
+        deck = Deck(slides=[Slide("01")], overlays=[Overlay("footer")])
         svg.sync(svg.SvgSyncRequest((slide,)), OpContext(deck, tmp_path)).apply()
         root = clean_inkscape_tree(slide)
         assert root.find('.//{http://www.w3.org/2000/svg}text[@id="footer"]') is None

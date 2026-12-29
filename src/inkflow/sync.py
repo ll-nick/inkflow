@@ -93,7 +93,7 @@ def slides_by_file(
 ) -> dict[Path, list[Slide]]:
     """Map each SVG the deck reaches to the slides backed by it.
 
-    A slide backs its own ``src`` and every layout in that file's ancestor chain,
+    A slide backs its own SVG and every layout in that file's ancestor chain,
     which is what makes a shared layout ambiguous: it is backed by every slide
     using it, and those slides may disagree about chrome.
 

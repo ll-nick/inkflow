@@ -44,7 +44,6 @@ def main() -> Deck:
         slides=[
             Slide(
                 "multi",
-                id="multi",
                 # All four cues target one element. They number 1..4 (ON_CLICK), and
                 # Pulse shares step 2 with the Highlight (WITH_PREVIOUS).
                 animations=[

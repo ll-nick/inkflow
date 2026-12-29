@@ -24,8 +24,8 @@ def agenda(current: Part) -> Slide:
     """The agenda with the current part in bold."""
     parts = [f"- **{part}**" if part is current else f"- {part}" for part in Part]
     return Slide(
-        "content",
-        id=f"agenda-{current.lower()}",
+        f"agenda-{current.lower()}",
+        svg="content",
         md=Inline("# A Git session\n\n" + "\n".join(parts)),
         transition=transitions.Push(),
     )
@@ -33,8 +33,8 @@ def agenda(current: Part) -> Slide:
 
 def before_and_after(name: str, before: str, after: str) -> list[Slide]:
     return [
-        Slide("center", id=f"{name}-before", md=Inline(f"# {before}")),
-        Slide("center", id=f"{name}-after", md=Inline(f"# {after}")),
+        Slide(f"{name}-before", svg="center", md=Inline(f"# {before}")),
+        Slide(f"{name}-after", svg="center", md=Inline(f"# {after}")),
     ]
 
 
@@ -44,32 +44,32 @@ COMMANDS = {"reflog": "Find a lost commit", "revert": "Undo a public commit"}
 def main() -> Deck:
     return Deck(
         slides=[
-            Slide("builtin:center", id="welcome", md=Inline("# Git in an hour")),
+            Slide("welcome", svg="builtin:center", md=Inline("# Git in an hour")),
             # ── Part 1: Record ──
             agenda(Part.RECORD),
             # Staging comes first, because a commit takes what is staged.
-            Slide("content", id="staging", md=Inline("# `git add`")),
+            Slide("staging", svg="content", md=Inline("# `git add`")),
             Slide(
-                "content",
-                id="commit",
+                "commit",
+                svg="content",
                 md=Inline("# `git commit`"),
                 # The title is a zone, so no SVG of its own is needed.
                 animations=[animations.FadeIn("zone-title")],
             ),
             # ── Part 2: Share ──
             agenda(Part.SHARE),
-            Slide("content", id="push", md=Inline("# `git push`")),  # needs a remote
+            Slide("push", svg="content", md=Inline("# `git push`")),  # needs a remote
             *before_and_after("merge", "Two branches", "One branch"),
             *before_and_after("rebase", "A fork", "One straight line"),
             # ── Part 3: Repair ──
             agenda(Part.REPAIR),
             *[
-                Slide("content", id=name, md=Inline(f"# `git {name}`\n\n{purpose}"))
+                Slide(name, svg="content", md=Inline(f"# `git {name}`\n\n{purpose}"))
                 for name, purpose in COMMANDS.items()
             ],
             Slide(
-                "media-right",
-                id="end",
+                "end",
+                svg="media-right",
                 zones={"title": "# Questions?", "media": Image("assets/poster.webp")},
             ),
         ],

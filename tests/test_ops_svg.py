@@ -61,7 +61,7 @@ def _project(tmp_path: Path) -> OpContext:
     """One parented slide and one bare slide, both in the deck."""
     _write(tmp_path / "slides" / "01.svg", _PARENTED_SVG)
     _write(tmp_path / "slides" / "02.svg")
-    deck = Deck(slides=[Slide("slides/01.svg"), Slide("slides/02.svg")])
+    deck = Deck(slides=[Slide("01"), Slide("02")])
     return OpContext(deck, tmp_path)
 
 
@@ -142,6 +142,18 @@ class TestSync:
         svg.sync(svg.SvgSyncRequest(), context).apply()
         assert not svg.sync(svg.SvgSyncRequest(), context).changed
 
+    def test_a_slide_without_its_file_stops_only_the_sweep(
+        self, tmp_path: Path
+    ) -> None:
+        project = _project(tmp_path)
+        assert project.deck is not None
+        slides = [*project.deck.slides, Slide("gone")]
+        context = OpContext(Deck(slides=slides), tmp_path)
+        named = svg.SvgSyncRequest((tmp_path / "slides" / "01.svg",))
+        assert svg.sync(named, context).changed
+        with pytest.raises(OpError, match=r"slides/gone\.svg not found"):
+            svg.sync(svg.SvgSyncRequest(), context)
+
     def test_mode_overrides_the_deck(self, tmp_path: Path) -> None:
         context = _project(tmp_path)
         svg.sync(svg.SvgSyncRequest(), context).apply()
@@ -196,11 +208,31 @@ class TestNew:
         assert root.get("viewBox") == "0 0 2560 1080"
         assert root.find(f"*[@{{{ns.INKFLOW}}}layout-src]") is not None
 
-    def test_summary_names_the_deck_line(self, tmp_path: Path) -> None:
+    @pytest.mark.parametrize(
+        ("file", "expected"),
+        [
+            ("slides/new.svg", 'Slide("new")'),
+            ("layouts/wide.svg", 'Slide("<name>", svg="wide")'),
+            ("overlays/footer.svg", 'Overlay("footer")'),
+            ("figures/plot.svg", 'Slide("plot", svg="figures/plot.svg")'),
+            ("slides/part/new.svg", 'Slide("new", svg="slides/part/new.svg")'),
+            ("plot.svg", 'Slide("plot", svg="./plot.svg")'),
+            ("slides/a.md.svg", 'Slide("<name>", svg="slides/a.md.svg")'),
+        ],
+    )
+    def test_summary_names_the_deck_line(
+        self, tmp_path: Path, file: str, expected: str
+    ) -> None:
         context = OpContext(Deck(slides=[]), tmp_path)
-        out = tmp_path / "slides" / "new.svg"
-        changes = svg.new(svg.SvgNewRequest(out), context)
-        assert 'Slide("slides/new.svg")' in changes.summary
+        changes = svg.new(svg.SvgNewRequest(tmp_path / file), context)
+        assert changes.summary == f"new file {file}; add {expected} to deck.py"
+
+    def test_parent_works_for_a_slide_that_is_already_in_the_deck(
+        self, tmp_path: Path
+    ) -> None:
+        context = OpContext(Deck(slides=[Slide("new")]), tmp_path)
+        request = svg.SvgNewRequest(tmp_path / "slides/new.svg", parent="content")
+        assert len(svg.new(request, context).edits) == 1
 
     def test_existing_file_is_refused(self, tmp_path: Path) -> None:
         path = _write(tmp_path / "s.svg")

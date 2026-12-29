@@ -25,9 +25,9 @@ def main() -> Deck:
     return Deck(
         transition=transitions.Crossfade(duration=0.5),
         slides=[
-            Slide("content", id="one", md=Inline("# One" + STEPS)),
-            Slide("content", id="two", md=Inline("# Two" + STEPS)),
-            Slide("content", id="three", md=Inline("# Three" + STEPS)),
+            Slide("one", svg="content", md=Inline("# One" + STEPS)),
+            Slide("two", svg="content", md=Inline("# Two" + STEPS)),
+            Slide("three", svg="content", md=Inline("# Three" + STEPS)),
         ],
     )
 """

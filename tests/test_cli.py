@@ -33,7 +33,7 @@ _DECK_PY = textwrap.dedent("""\
     from inkflow import Deck, Slide
 
     def main():
-        return Deck(slides=[Slide("slides/01.svg")])
+        return Deck(slides=[Slide("01")])
 """)
 
 _SLIDE_SVG = textwrap.dedent("""\
@@ -47,7 +47,7 @@ _OVERLAY_DECK = textwrap.dedent("""\
 
     def main():
         return Deck(
-            slides=[Slide("slides/01.svg")],
+            slides=[Slide("01")],
             overlays=[Overlay("footer")],
         )
 """)
@@ -190,8 +190,8 @@ class TestDeckFallback:
             from inkflow import Deck, Slide
             def main():
                 return Deck(slides=[
-                    Slide("card", md="a.md"),
-                    Slide("card", md="b.md"),
+                    Slide("a", svg="card"),
+                    Slide("b", svg="card"),
                 ])
         """)
         monkeypatch.chdir(tmp_path)
@@ -218,7 +218,7 @@ class TestAdd:
             main, ["svg", "new", "slides/new.svg", "--parent", "builtin:base"]
         )
         assert result.exit_code == 0
-        assert 'Slide("slides/new.svg")' in result.output
+        assert 'Slide("new")' in result.output
         svg = Path("slides/new.svg").read_text(encoding="utf-8")
         assert 'inkflow:parent="builtin:base"' in svg
 
@@ -285,16 +285,16 @@ _PARENTED_SVG = textwrap.dedent("""\
     </svg>
 """)
 
-_DUPLICATE_HIDDEN_ID_DECK = """\
+_DUPLICATE_HIDDEN_NAME_DECK = """\
 from inkflow import Deck, Slide
 
 
 def main() -> Deck:
     return Deck(
         slides=[
-            Slide("slides/01.svg"),
-            Slide("content", id="[/same]", visible=False),
-            Slide("content", id="[/same]", visible=False),
+            Slide("01"),
+            Slide("[same]", visible=False),
+            Slide("[same]", visible=False),
         ],
     )
 """
@@ -302,13 +302,13 @@ def main() -> Deck:
 _MISSING_SRC_DECK = textwrap.dedent("""\
     from inkflow import Deck, Slide
     def main():
-        return Deck(slides=[Slide('slides/missing.svg')])
+        return Deck(slides=[Slide('missing')])
 """)
 
 _AUTOPLAY_CONFLICT_DECK = textwrap.dedent("""\
     from inkflow import Deck, Slide, Video, animations
     def main():
-        return Deck(slides=[Slide('slides/01.svg',
+        return Deck(slides=[Slide('01',
             zones={'media': Video('clip.mp4', autoplay=True)},
             animations=[animations.PlayVideo('media')])])
 """)
@@ -448,7 +448,7 @@ class TestDeckShow:
         document = cast("dict[str, object]", json.loads(result.stdout))
         assert document["api"] == "v0"
         slides = cast("list[dict[str, object]]", document["slides"])
-        assert [slide["src"] for slide in slides] == ["slides/01.svg"]
+        assert [(slide["name"], slide["svg"]) for slide in slides] == [("01", None)]
 
 
 class TestVerify:
@@ -465,7 +465,7 @@ class TestVerify:
         Path("deck.py").write_text(
             "from inkflow import Deck, Slide\n"
             + "def main():\n"
-            + "    slides = [Slide('no-layout'), Slide('slides/no-file.svg')]\n"
+            + "    slides = [Slide('a', svg='no-layout'), Slide('no-file')]\n"
             + "    return Deck(slides=slides)\n",
             encoding="utf-8",
         )
@@ -487,13 +487,13 @@ class TestVerify:
 
     @pytest.mark.usefixtures("project")
     @pytest.mark.parametrize("files", [[], ["slides/01.svg"]])
-    def test_duplicate_id_is_found_outside_the_checked_slides(
+    def test_duplicate_name_is_found_outside_the_checked_slides(
         self, runner: CliRunner, files: list[str]
     ) -> None:
-        Path("deck.py").write_text(_DUPLICATE_HIDDEN_ID_DECK, encoding="utf-8")
+        Path("deck.py").write_text(_DUPLICATE_HIDDEN_NAME_DECK, encoding="utf-8")
         result = runner.invoke(main, ["verify", *files])
         assert result.exit_code == 1
-        assert "duplicate id '[/same]'" in result.output
+        assert "2 slides are called '[same]'" in result.output
 
     @pytest.mark.usefixtures("project")
     def test_warning_fails_only_with_strict(self, runner: CliRunner) -> None:

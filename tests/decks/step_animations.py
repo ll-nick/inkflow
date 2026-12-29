@@ -90,10 +90,10 @@ def main() -> Deck:
         transition=transitions.Crossfade(easing=Easing.EASE_IN_OUT, duration=1.5),
         style=GLOW_CSS,
         slides=[
-            Slide("content", id="reveals", md=REVEALS),
+            Slide("reveals", svg="content", md=REVEALS),
             Slide(
-                "anim-targets",
-                id="builtins",
+                "builtins",
+                svg="slides/anim-targets.svg",
                 # Every built-in once, slowed and exaggerated for eyeballing forward
                 # and reverse. Default ON_CLICK trigger -> one per click. FadeIn uses an
                 # explicit Easing to exercise the value object.
@@ -127,8 +127,7 @@ def main() -> Deck:
             # animations=[...] list continues from there — badge-a lands on step 3
             # (ON_CLICK after the reveals), badge-b is pinned to step 5.
             Slide(
-                "slides/mixed.svg",
-                id="mixed",
+                "mixed",
                 md=Inline(
                     "::steps::\n"
                     + "- reveal one (step 1)\n"

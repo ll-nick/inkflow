@@ -34,8 +34,8 @@ class Inline(str):
     resolution time.
 
     ```python
-    Slide("content", notes=Inline("Talk through the diagram."))
-    Slide("content", md=Inline("# Quick slide\\n\\nNo .md file needed."))
+    Slide("diagram", notes=Inline("Talk through the diagram."))
+    Slide("quick", svg="content", md=Inline("# Quick slide\\n\\nNo .md file needed."))
     Deck(style=Inline("rect { fill: red; }"))
     ```
     """
@@ -105,7 +105,7 @@ class Image(_MediaBase):
     Pass it as a value in a slide's ``zones`` dict to inject it into that zone.
 
     ```python
-    Slide("content", md="bullets", zones={"media": Image("photo.jpg")})
+    Slide("bullets", svg="content", zones={"media": Image("photo.jpg")})
     ```
     """
 
@@ -120,8 +120,8 @@ class Video(_MediaBase):
 
     ```python
     Slide(
-        "media-right",
-        md="feature",
+        "feature",
+        svg="media-right",
         zones={"media": Video("demo.mp4", autoplay=True, loop=True)},
     )
     ```
@@ -165,38 +165,42 @@ alignment and padding control; an ``Image`` or ``Video`` injects media.
 class Slide(SourceTracked):
     """A single slide.
 
-    ``src`` is a reference to an SVG file. Any SVG can define named zones, and
-    if it does, ``md``/``zones`` inject content into them — whether that SVG is
-    a one-off slide in ``slides/`` or a reusable layout in ``layouts/`` shared
-    across many slides.
+    Every slide has a unique ``name``, and its files are found by it:
+    ``slides/<name>.svg``, ``slides/<name>.md`` and ``notes/<name>.md``. Set ``svg``,
+    ``md`` or ``notes`` to use something else.
 
-    Markdown content can link to another slide by id with the ``slide:`` scheme
+    Any SVG can define named zones, and if it does, ``md``/``zones`` inject content
+    into them — whether that SVG is the slide's own drawing in ``slides/`` or a
+    reusable layout in ``layouts/`` shared across many slides.
+
+    Markdown content can link to another slide by name with the ``slide:`` scheme
     (``[overview](slide:overview)``); clicking it jumps to that slide with a cut
-    transition. Unresolved ids are silently ignored.
+    transition. Links to a name that no slide has are silently ignored.
 
     ```python
-    # One-off SVG with animations, no zones
+    # slides/title.svg, and slides/title.md and notes/title.md if they exist
     Slide("title", animations=[animations.FadeIn("headline")])
 
-    # Reusable layout with Markdown-filled zones
-    Slide("content", md="bullets", zones={"media": Image("photo.jpg")})
+    # A layout, filled with slides/agenda.md
+    Slide("agenda", svg="content", zones={"media": Image("photo.jpg")})
     ```
     """
 
-    src: str
-    """Reference to the slide's SVG file. A bare name (e.g. ``"content"``) is
-    looked up in ``slides/`` first, then searched across layouts (project →
-    theme → built-in); prefix with ``local:``, ``theme:``, or ``builtin:`` to
-    pin to one of those directly."""
-    id: str | None = None
-    """Stable identifier, used as the ``slide:`` link target. Auto-inferred from the
-    ``.md`` filename stem or the ``src`` stem when unset, with ``-2``, ``-3``, …
-    appended if another slide already has that id. Setting the same ``id`` on two
-    slides is an error, even if one of them is hidden. Commands such as
-    ``inkflow slide move`` need it on slides that would otherwise share a name."""
+    name: str
+    """The slide's name, unique in the deck, hidden slides included. It finds the
+    slide's files and is the target of ``slide:`` links. It cannot contain ``/``,
+    ``\\`` or ``:``, or end in ``.svg`` or ``.md``."""
+    svg: str | None = None
+    """The SVG the slide is built on. ``None`` means ``slides/<name>.svg``, which has
+    to exist. A name without a slash (``"content"``) is a layout, searched in the
+    project, then the theme, then the built-in ones; prefix it with ``local:``,
+    ``theme:``, or ``builtin:`` to pin it to one of those. Anything with a slash
+    (``"figures/plot.svg"``, ``"./plot.svg"``) is a path relative to ``deck.py``."""
     md: Content = None
-    """Path to a ``.md`` file, or ``Inline("...")`` for inline Markdown. Content is
-    routed into ``src``'s zones, if it defines any."""
+    """The slide's Markdown, routed into the zones of its SVG. ``None`` means
+    ``slides/<name>.md``, if it exists. A bare ``str`` is a file path relative to
+    ``deck.py``, extension included; ``Inline("...")`` is literal content, and
+    ``Inline("")`` ignores the file."""
     zones: dict[str, ZoneContent] = field(default_factory=dict)
     """Per-zone overrides. Keys are zone names without the ``zone-`` prefix; values
     are ``ZoneContent`` (inline Markdown ``str``, ``TextBox``, or
@@ -213,12 +217,13 @@ class Slide(SourceTracked):
     """CSS appended to the deck style for this slide. A bare ``str`` is a file path;
     ``Inline(...)`` is a literal CSS string."""
     title: str | None = None
-    """Optional slide title. Auto-inferred from the filename or a leading
-    ``# heading`` when unset."""
+    """Optional slide title. Inferred from a leading ``# heading`` or the slide's
+    name when unset."""
     notes: Content = None
-    """Speaker notes rendered as Markdown. A bare ``str`` is a file path;
-    ``Inline("...")`` is literal content. Concatenated with any ``::notes::`` marker
-    in the Markdown file."""
+    """Speaker notes rendered as Markdown. ``None`` means ``notes/<name>.md``, if it
+    exists. A bare ``str`` is a file path relative to ``deck.py``; ``Inline("...")``
+    is literal content, and ``Inline("")`` ignores the file. Concatenated with any
+    ``::notes::`` marker in the slide's Markdown."""
     visible: bool = True
     """When ``False``, the slide is excluded from the presentation entirely."""
     font_size: int | None = None

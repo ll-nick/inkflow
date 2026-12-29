@@ -23,9 +23,10 @@ from inkflow import (
 SLOW = 3.0  # long transition so the video's behaviour mid-transition is visible
 
 
-def _slide(caption: str, video: Video, **kwargs: object) -> Slide:
+def _slide(name: str, caption: str, video: Video, **kwargs: object) -> Slide:
     return Slide(
-        "slides/media.svg",
+        name,
+        svg="slides/media.svg",
         zones={"caption": f"## {caption}", "media": video},
         **kwargs,  # pyright: ignore[reportArgumentType]
     )
@@ -36,6 +37,7 @@ def main() -> Deck:
         slides=[
             # AUTO mute + autoplay -> plays muted on load, loops forever.
             _slide(
+                "autoplay-loop",
                 "autoplay + loop (AUTO mute -> silent)",
                 Video("assets/logo.mp4", autoplay=True, loop=True),
             ),
@@ -43,6 +45,7 @@ def main() -> Deck:
             # (reconstructed in the transition layer) stay frozen/silent while the
             # incoming clip starts playing as it slides in.
             _slide(
+                "push-into-video",
                 "autoplay + loop, entered via slow Push",
                 Video("assets/logo.mp4", autoplay=True, loop=True),
                 transition=transitions.Push(direction=Direction.LEFT, duration=SLOW),
@@ -50,11 +53,13 @@ def main() -> Deck:
             # Shared placement fields (same as Image): fit=contain (default) here
             # letterboxes the clip inside the zone.
             _slide(
+                "fit-contain",
                 "fit=contain (default) — letterboxed",
                 Video("assets/logo.mp4", autoplay=True, loop=True),
             ),
             # fit=cover fills the zone and crops; align picks which edge is kept.
             _slide(
+                "fit-cover",
                 "fit=cover + align=top (fills, crops to top)",
                 Video(
                     "assets/logo.mp4",
@@ -66,6 +71,7 @@ def main() -> Deck:
             ),
             # x/y nudge the cover crop window (px offset from the aligned position).
             _slide(
+                "offset",
                 "fit=cover + x=200, y=-120 offset",
                 Video(
                     "assets/logo.mp4",
@@ -79,6 +85,7 @@ def main() -> Deck:
             # PlayVideo cue: idle on arrival, plays (with sound, AUTO) at step 1,
             # resets to the start when you step back to 0.
             _slide(
+                "play-cue",
                 "PlayVideo cue on step 1 (audible)",
                 Video("assets/logo.mp4"),
                 animations=[animations.PlayVideo("media")],
@@ -86,7 +93,7 @@ def main() -> Deck:
             # The PlayVideo cue joins the timeline: it plays at step 1, then the
             # slide keeps going — steps 2 and 3 reveal more content while it loops.
             Slide(
-                "slides/media-steps.svg",
+                "media-steps",
                 zones={
                     "caption": "## PlayVideo on step 1, then more steps",
                     "media": Video("assets/logo.mp4", loop=True),
@@ -100,21 +107,25 @@ def main() -> Deck:
             # Poster: the still shows on arrival; the clip plays only on press
             # (controls, no autoplay), replacing the poster.
             _slide(
+                "poster",
                 "poster (still until you press play)",
                 Video("assets/logo.mp4", poster="assets/poster.webp"),
             ),
             # Temporal trim + loop: playback stays within [0.5s, 1.5s).
             _slide(
+                "trim",
                 "trim start=0.5 end=1.5 + loop",
                 Video("assets/logo.mp4", autoplay=True, loop=True, start=0.5, end=1.5),
             ),
             # Explicit unmuted autoplay: the browser may block it on a cold load.
             _slide(
+                "autoplay-unmuted",
                 "autoplay + muted=OFF (may be blocked)",
                 Video("assets/logo.mp4", autoplay=True, loop=True, muted=Muted.OFF),
             ),
             # Controls only: nothing plays until you press play.
             _slide(
+                "controls-only",
                 "controls only (manual)",
                 Video("assets/logo.mp4"),
             ),

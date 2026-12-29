@@ -7,7 +7,6 @@ from click.testing import CliRunner
 
 from inkflow.cli import main
 from inkflow.deck_writer import DeckModule
-from inkflow.ids import slide_ids
 
 _CODE = """\
 from inkflow import Deck, Slide
@@ -47,7 +46,7 @@ def _merge(*args: str) -> str:
 
 
 def _ids(deck_file: Path) -> list[str]:
-    return slide_ids(DeckModule.load(deck_file).deck.slides)
+    return [slide.name for slide in DeckModule.load(deck_file).deck.slides]
 
 
 def test_the_list_goes_when_every_edit_merges(deck_file: Path) -> None:

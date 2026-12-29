@@ -25,7 +25,6 @@ from inkflow.deck_writer import (
     structure,
 )
 from inkflow.edits import Edit, Move, Remove, edited, skipped, slide_problem
-from inkflow.ids import slide_name
 from inkflow.manifest import Deck
 from inkflow.provenance import source_location
 from inkflow.text import split_at, split_lines
@@ -154,7 +153,7 @@ def _index_of(name: str, deck: Deck, display: ast.List) -> int:
     last one from its end.
     """
     entries = display.elts
-    position = [slide_name(slide) for slide in deck.slides].index(name)
+    position = [slide.name for slide in deck.slides].index(name)
     stars = [i for i, entry in enumerate(entries) if isinstance(entry, ast.Starred)]
     if position < (stars[0] if stars else len(entries)):
         return position

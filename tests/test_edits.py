@@ -7,7 +7,6 @@ import pytest
 
 from inkflow import Deck, Slide, edits
 from inkflow.edits import Edit
-from inkflow.ids import slide_ids
 from inkflow.logging import collect_logs
 from inkflow.provenance import source_location
 
@@ -20,12 +19,12 @@ def _apply(deck: Deck, *changes: Edit) -> Deck:
     return main()
 
 
-def _ids(deck: Deck) -> list[str]:
-    return slide_ids(deck.slides)
+def _names(deck: Deck) -> list[str]:
+    return [slide.name for slide in deck.slides]
 
 
-def _deck(*srcs: str) -> Deck:
-    return Deck(slides=[Slide(src) for src in srcs])
+def _deck(*names: str) -> Deck:
+    return Deck(slides=[Slide(name) for name in names])
 
 
 class TestApply:
@@ -42,7 +41,7 @@ class TestApply:
         ids=repr,
     )
     def test_one_edit(self, edit: Edit, expected: str) -> None:
-        assert _ids(_apply(_deck(*"abcd"), edit)) == list(expected)
+        assert _names(_apply(_deck(*"abcd"), edit)) == list(expected)
 
     @pytest.mark.parametrize(
         ("edit", "expected"),
@@ -56,7 +55,7 @@ class TestApply:
     def test_hidden_slides_count(self, edit: Edit, expected: str) -> None:
         deck = Deck(slides=[Slide("a", visible=False), Slide("b"), Slide("c")])
 
-        assert _ids(_apply(deck, edit)) == list(expected)
+        assert _names(_apply(deck, edit)) == list(expected)
 
     def test_edits_apply_in_order(self) -> None:
         moved = _apply(
@@ -66,7 +65,7 @@ class TestApply:
             edits.Remove("b"),
         )
 
-        assert _ids(moved) == ["c", "a"]
+        assert _names(moved) == ["c", "a"]
 
     def test_the_original_deck_stays_as_it_is(self) -> None:
         deck = _deck("a", "b")
@@ -95,7 +94,7 @@ class TestApply:
 
         deck = main("a", "b", title="Short")
 
-        assert (_ids(deck), deck.title) == (["b"], "Short")
+        assert (_names(deck), deck.title) == (["b"], "Short")
         assert main.__name__ == "main"
 
     def test_a_main_that_returns_nothing_is_refused(self) -> None:
@@ -149,7 +148,7 @@ class TestSkipped:
         with collect_logs(logging.WARNING) as entries:
             deck = _apply(_deck(*"abc"), edit, edits.Remove("b"))
 
-        assert _ids(deck) == ["a", "c"]
+        assert _names(deck) == ["a", "c"]
         (skipped,) = edits.skipped(deck)
         assert skipped.edit is edit
         assert not skipped.moot
@@ -168,7 +167,7 @@ class TestSkipped:
         with collect_logs(logging.WARNING) as entries:
             deck = _apply(_deck("b"), edits.Move("b", after="x"), edits.Remove("b"))
 
-        assert _ids(deck) == []
+        assert _names(deck) == []
         assert [skipped.moot for skipped in edits.skipped(deck)] == [True]
         assert entries == []
 
@@ -181,7 +180,6 @@ class TestSkipped:
         "edit",
         [
             edits.Remove("a"),
-            edits.Remove("a-2"),
             edits.Move("a", after="b"),
             edits.Move("b", before="a"),
         ],
@@ -190,20 +188,15 @@ class TestSkipped:
     def test_a_name_that_several_slides_share_is_skipped(self, edit: Edit) -> None:
         deck = _apply(_deck("a", "a", "b"), edit)
 
-        assert _ids(deck) == ["a", "a-2", "b"]
+        assert _names(deck) == ["a", "a", "b"]
         (skipped,) = edits.skipped(deck)
         assert not skipped.moot
-        assert "2 slides are called 'a'. Give them an id" in skipped.message
-
-    def test_an_id_that_is_also_the_name_of_a_file_is_shared(self) -> None:
-        deck = Deck(slides=[Slide("a"), Slide("b", id="a")])
-
-        assert len(edits.skipped(_apply(deck, edits.Remove("a")))) == 1
+        assert "2 slides are called 'a'" in skipped.message
 
     def test_slides_that_share_a_name_do_not_affect_others(self) -> None:
         deck = _apply(_deck("a", "b", "a"), edits.Remove("b"))
 
-        assert _ids(deck) == ["a", "a-2"]
+        assert _names(deck) == ["a", "a"]
 
     def test_edits_skipped_in_an_imported_deck_are_reported(self) -> None:
         with collect_logs(logging.WARNING) as entries:

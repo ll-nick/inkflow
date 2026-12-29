@@ -42,7 +42,7 @@ def main() -> Deck:
         overlays=[Overlay("footer")],
         slides=[
             Slide(
-                "title.svg",
+                "title",
                 # Opt out: the cover art is full-bleed and carries its own branding.
                 overlays=[],
                 zones={
@@ -52,24 +52,21 @@ def main() -> Deck:
                         fit=MediaFit.COVER,
                     )
                 },
-                notes="notes/title.md",
             ),
             Slide(
-                "content",
-                md="features.md",
+                "features",
+                svg="content",
                 transition=transitions.Crossfade(),
-                notes="notes/features.md",
             ),
             # The web interface, introduced early so viewers know the keys to try live.
             Slide(
-                "content",
-                md="interface.md",
+                "interface",
+                svg="content",
                 transition=transitions.Push(direction=Direction.LEFT),
-                notes="notes/interface.md",
             ),
             # Architecture diagram, revealed step by step.
             Slide(
-                "how-it-works.svg",
+                "how-it-works",
                 zones={"title": "# How it works"},
                 transition=transitions.Cut(),
                 animations=[
@@ -98,27 +95,23 @@ def main() -> Deck:
                     ),
                     animations.FadeIn("inherit"),
                 ],
-                notes="notes/how-it-works.md",
             ),
             # deck.py shown as line-stepped, syntax-highlighted code (self-referential).
             Slide(
-                "content",
-                id="deck-py",
-                md="deckpy.md",
+                "deckpy",
+                svg="content",
                 transition=transitions.Push(direction=Direction.LEFT),
-                notes="notes/deckpy.md",
                 font_size=30,
             ),
             # Markdown + math, full width with room to breathe.
             Slide(
-                "content",
-                md="markdown.md",
+                "markdown",
+                svg="content",
                 transition=transitions.Push(direction=Direction.LEFT),
-                notes="notes/markdown.md",
             ),
             # Animation variety, one step per click; Flicker is the custom type above.
             Slide(
-                "animations.svg",
+                "animations",
                 zones={"title": "# Animations"},
                 transition=transitions.Crossfade(),
                 animations=[
@@ -129,29 +122,26 @@ def main() -> Deck:
                     animations.Highlight("shape-highlight"),
                     Flicker("shape-flicker", delay=0.1),
                 ],
-                notes="notes/animations.md",
             ),
             # Morph: matching ids interpolate between these two slides.
             Slide(
-                "morph.svg",
+                "morph",
                 zones={"title": "# I like to morph it, morph it!"},
                 transition=transitions.Morph(duration=1.5),
-                notes="notes/morph.md",
             ),
             # Frame elements: one slide with several stops
             Slide(
-                "canvas.svg",
+                "canvas",
                 transition=transitions.Crossfade(),
                 animations=[
                     animations.Frame("period", margin=4, duration=1.5),
                     animations.Frame("explanation", duration=3.5),
                     animations.Frame(duration=2),
                 ],
-                notes="notes/canvas.md",
             ),
             # Media: image and video injection, light/dark mode
             Slide(
-                "media.svg",
+                "media",
                 zones={
                     "title": "# Media",
                     "image": Image(
@@ -171,21 +161,18 @@ def main() -> Deck:
                     animations.PlayVideo("video"),
                     animations.FadeIn("video-section", Trigger.WITH_PREVIOUS),
                 ],
-                notes="notes/media.md",
             ),
             # Close. Arrives via the custom Flip transition it then name-checks.
             Slide(
-                "content",
-                md="hackable.md",
+                "hackable",
+                svg="content",
                 transition=Flip(duration=0.8),
-                notes="notes/hackable.md",
             ),
             Slide(
-                "center",
+                "end",
+                svg="center",
                 font_size=50,
-                md="end.md",
                 transition=transitions.Crossfade(),
-                notes="notes/end.md",
             ),
         ],
     )

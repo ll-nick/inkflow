@@ -23,7 +23,6 @@ from inkflow.animations import (
     SlideIn,
 )
 from inkflow.enums import Direction, Trigger
-from inkflow.ids import slide_ids, slide_name
 from inkflow.logging import collect_logs
 from inkflow.manifest import (
     Deck,
@@ -428,8 +427,7 @@ class TestResolveTransitions:
     ) -> Deck:
         d = Deck(transition=deck_t)
         d.slides = [
-            Slide(src=f"{i}.svg", transition=t)
-            for i, t in enumerate(slide_ts or [None])
+            Slide(str(i), transition=t) for i, t in enumerate(slide_ts or [None])
         ]
         return d
 
@@ -485,7 +483,7 @@ class TestProcessSlideWithContent:
 
     def test_foreignobject_replaces_zone_rect(self, tmp_path: Path) -> None:
         self._write_slide(tmp_path, "slide.svg", _ZONE_SLIDE_SVG)
-        deck = Deck(slides=[Slide("slides/slide.svg", zones={"content": "hello"})])
+        deck = Deck(slides=[Slide("slide", zones={"content": "hello"})])
         results = process_deck(deck, tmp_path, tmp_path / "deck.py")
         assert len(results) == 1
         assert "foreignObject" in results[0]["svg"]
@@ -493,14 +491,14 @@ class TestProcessSlideWithContent:
 
     def test_zone_rect_id_inherited_by_foreignobject(self, tmp_path: Path) -> None:
         self._write_slide(tmp_path, "slide.svg", _ZONE_SLIDE_SVG)
-        deck = Deck(slides=[Slide("slides/slide.svg", zones={"content": "hi"})])
+        deck = Deck(slides=[Slide("slide", zones={"content": "hi"})])
         results = process_deck(deck, tmp_path, tmp_path / "deck.py")
         assert 'id="zone-content"' in results[0]["svg"]
 
     def test_unreferenced_zone_rects_removed(self, tmp_path: Path) -> None:
         self._write_slide(tmp_path, "slide.svg", _LAYOUT_SVG)
         # Only supply content for zone-content, leave zone-title unconsumed
-        deck = Deck(slides=[Slide("slides/slide.svg", zones={"content": "body"})])
+        deck = Deck(slides=[Slide("slide", zones={"content": "body"})])
         results = process_deck(deck, tmp_path, tmp_path / "deck.py")
         assert 'id="zone-title"' not in results[0]["svg"]
 
@@ -508,7 +506,7 @@ class TestProcessSlideWithContent:
         self, tmp_path: Path
     ) -> None:
         self._write_slide(tmp_path, "slide.svg", _ZONE_SLIDE_SVG)
-        deck = Deck(slides=[Slide("slides/slide.svg", zones={"content": "x"})])
+        deck = Deck(slides=[Slide("slide", zones={"content": "x"})])
         results = process_deck(deck, tmp_path, tmp_path / "deck.py")
         assert "inkflow-content" in results[0]["svg"]
 
@@ -526,7 +524,7 @@ class TestLayoutBackedSlideExpansion:
         _, slides_dir = self._setup(tmp_path)
         md = slides_dir / "content.md"
         md.write_text("# Hello\n\nBody text here.\n", encoding="utf-8")
-        deck = Deck(slides=[Slide("layout", md="content")])
+        deck = Deck(slides=[Slide("content", svg="layout")])
         results = process_deck(deck, tmp_path, tmp_path / "deck.py")
         assert len(results) == 1
         assert "foreignObject" in results[0]["svg"]
@@ -536,7 +534,7 @@ class TestLayoutBackedSlideExpansion:
         _, slides_dir = self._setup(tmp_path)
         md = slides_dir / "content.md"
         md.write_text("# My Title\n\nSome content.\n", encoding="utf-8")
-        deck = Deck(slides=[Slide("layout", md="content")])
+        deck = Deck(slides=[Slide("content", svg="layout")])
         results = process_deck(deck, tmp_path, tmp_path / "deck.py")
         assert results[0]["title"] == "My Title"
 
@@ -544,7 +542,7 @@ class TestLayoutBackedSlideExpansion:
         _, slides_dir = self._setup(tmp_path)
         (slides_dir / "content.md").write_text("", encoding="utf-8")
         deck = Deck(
-            slides=[Slide("layout", md="content", animations=[FadeIn("zone-title")])]
+            slides=[Slide("content", svg="layout", animations=[FadeIn("zone-title")])]
         )
         results = process_deck(deck, tmp_path, tmp_path / "deck.py")
         cues = self._title_cues(results[0]["svg"])
@@ -556,7 +554,9 @@ class TestLayoutBackedSlideExpansion:
 
     def test_zones_media_injected(self, tmp_path: Path) -> None:
         self._setup(tmp_path)
-        deck = Deck(slides=[Slide("layout", zones={"content": Image("photo.jpg")})])
+        deck = Deck(
+            slides=[Slide("x", svg="layout", zones={"content": Image("photo.jpg")})]
+        )
         results = process_deck(deck, tmp_path, tmp_path / "deck.py")
         assert "photo.jpg" in results[0]["svg"]
 
@@ -567,7 +567,7 @@ class TestLayoutBackedSlideExpansion:
             "::content::\n::step::\nReveal.\n", encoding="utf-8"
         )
         deck = Deck(
-            slides=[Slide("layout", md="content", animations=[FadeIn("zone-title")])]
+            slides=[Slide("content", svg="layout", animations=[FadeIn("zone-title")])]
         )
         svg = process_deck(deck, tmp_path, tmp_path / "deck.py")[0]["svg"]
         root = parse_svg(svg)
@@ -585,7 +585,8 @@ class TestLayoutBackedSlideExpansion:
         deck = Deck(
             slides=[
                 Slide(
-                    "layout",
+                    "x",
+                    svg="layout",
                     zones={"content": Video("clip.mp4", autoplay=True)},
                     animations=[PlayVideo("content")],
                 )
@@ -600,7 +601,9 @@ class TestLayoutBackedSlideExpansion:
 
     def test_zones_inline_markdown_injected(self, tmp_path: Path) -> None:
         self._setup(tmp_path)
-        deck = Deck(slides=[Slide("layout", zones={"content": "**bold text**"})])
+        deck = Deck(
+            slides=[Slide("x", svg="layout", zones={"content": "**bold text**"})]
+        )
         results = process_deck(deck, tmp_path, tmp_path / "deck.py")
         assert "bold" in results[0]["svg"]
 
@@ -640,7 +643,7 @@ class TestLayoutClasses:
         layouts_dir.mkdir()
         (layouts_dir / "mylayout.svg").write_text(_ZONE_SLIDE_SVG, encoding="utf-8")
         (tmp_path / "slides").mkdir()
-        deck = Deck(slides=[Slide("mylayout", zones={"content": "hi"})])
+        deck = Deck(slides=[Slide("x", svg="mylayout", zones={"content": "hi"})])
         results = process_deck(deck, tmp_path, tmp_path / "deck.py")
         assert "layout-mylayout" in results[0]["svg"]
 
@@ -648,9 +651,7 @@ class TestLayoutClasses:
         (tmp_path / "slides").mkdir()
         slide = tmp_path / "slides" / "plain.svg"
         slide.write_text(_PLAIN_SVG, encoding="utf-8")
-        deck = Deck(
-            style=Inline("#box { fill: red; }"), slides=[Slide("slides/plain.svg")]
-        )
+        deck = Deck(style=Inline("#box { fill: red; }"), slides=[Slide("plain")])
         results = process_deck(deck, tmp_path, tmp_path / "deck.py")
         assert "@scope" in results[0]["svg"]
 
@@ -658,81 +659,30 @@ class TestLayoutClasses:
         (tmp_path / "slides").mkdir()
         slide = tmp_path / "slides" / "plain.svg"
         slide.write_text(_PLAIN_SVG, encoding="utf-8")
-        deck = Deck(slides=[Slide("slides/plain.svg")])
+        deck = Deck(slides=[Slide("plain")])
         results = process_deck(deck, tmp_path, tmp_path / "deck.py")
         assert "@scope" not in results[0]["svg"]
 
 
-class TestSlideId:
-    def test_slide_name_explicit(self) -> None:
-        slide = Slide("cover", id="my-cover")
-        assert slide_name(slide) == "my-cover"
-
-    def test_slide_name_from_md_stem(self) -> None:
-        slide = Slide("content", md="slides/08-markdown.md")
-        assert slide_name(slide) == "08-markdown"
-
-    def test_slide_name_from_md_stem_no_numeric_strip(self) -> None:
-        slide = Slide("content", md="slides/01-intro.md")
-        assert slide_name(slide) == "01-intro"
-
-    def test_slide_name_inline_md_falls_back_to_src(self) -> None:
-        slide = Slide("cover", md=Inline("# Hello"))
-        assert slide_name(slide) == "cover"
-
-    def test_slide_name_from_src_stem(self) -> None:
-        slide = Slide("slides/01-title.svg")
-        assert slide_name(slide) == "01-title"
-
-    def test_slide_name_bare_name(self) -> None:
-        slide = Slide("cover")
-        assert slide_name(slide) == "cover"
-
-    def test_inferred_ids_are_deduplicated_in_deck_order(self) -> None:
-        slides = [Slide("a"), Slide("a"), Slide("b"), Slide("a")]
-        assert slide_ids(slides) == ["a", "a-2", "b", "a-3"]
-
-    def test_explicit_id_wins_over_an_earlier_inferred_one(self) -> None:
-        assert slide_ids([Slide("a"), Slide("b", id="a")]) == ["a-2", "a"]
-
-    @pytest.mark.parametrize("last", [Slide("b", id="a-2"), Slide("a-2")])
-    def test_suffix_never_takes_the_name_of_another_slide(self, last: Slide) -> None:
-        assert slide_ids([Slide("a"), Slide("a"), last]) == ["a", "a-3", "a-2"]
-
-    @pytest.mark.parametrize("visible", [True, False])
-    def test_visibility_does_not_change_ids(
-        self, tmp_path: Path, visible: bool
-    ) -> None:
-        (tmp_path / "slides").mkdir()
-        (tmp_path / "slides" / "a.svg").write_text(_PLAIN_SVG, encoding="utf-8")
-        deck = Deck(slides=[Slide("a", visible=visible), Slide("a")])
-        results = process_deck(deck, tmp_path, tmp_path / "deck.py")
-        assert results[-1]["id"] == "a-2"
-
-    def test_process_deck_includes_id(self, tmp_path: Path) -> None:
+class TestSlideNames:
+    def test_process_deck_includes_the_name(self, tmp_path: Path) -> None:
         (tmp_path / "slides").mkdir()
         slide = tmp_path / "slides" / "plain.svg"
         slide.write_text(_PLAIN_SVG, encoding="utf-8")
-        deck = Deck(slides=[Slide("slides/plain.svg")])
+        deck = Deck(slides=[Slide("plain")])
         results = process_deck(deck, tmp_path, tmp_path / "deck.py")
         assert results[0]["id"] == "plain"
 
-    @pytest.mark.parametrize("visible", [True, False])
-    def test_process_deck_rejects_duplicate_explicit_ids(
-        self, tmp_path: Path, visible: bool
+    def test_process_deck_lists_all_wrong_names_on_one_line(
+        self, tmp_path: Path
     ) -> None:
         deck = Deck(
-            slides=[
-                Slide("content", id="one"),
-                Slide("title", id="one", visible=visible),
-                Slide("content", id="two"),
-                Slide("title", id="two"),
-            ]
+            slides=[Slide("one"), Slide("one", visible=False), Slide("two.svg")]
         )
-        with pytest.raises(ValueError, match="duplicate id 'one': content") as error:
+        with pytest.raises(ValueError, match="2 slides are called 'one'") as error:
             process_deck(deck, tmp_path, tmp_path / "deck.py")
-        assert "title (" in str(error.value)
-        assert "duplicate id 'two': content" in str(error.value)
+        assert "'two.svg'" in str(error.value)
+        assert "\n" not in str(error.value)
 
     def test_hidden_slides_do_not_count_in_slide_numbers(self, tmp_path: Path) -> None:
         (tmp_path / "slides").mkdir()
@@ -743,7 +693,7 @@ class TestSlideId:
             ),
             encoding="utf-8",
         )
-        deck = Deck(slides=[Slide("numbered", visible=False), Slide("numbered")])
+        deck = Deck(slides=[Slide("hidden", visible=False), Slide("numbered")])
         (result,) = process_deck(deck, tmp_path, tmp_path / "deck.py")
         root = parse_svg(result["svg"])
         for zone_id in ("zone-slide-number", "zone-slide-total"):
@@ -770,7 +720,7 @@ class TestEditableFiles:
         slide_path = tmp_path / "slides" / "plain.svg"
         slide_path.write_text(_PLAIN_SVG, encoding="utf-8")
         deck_path = tmp_path / "my_deck.py"
-        deck = Deck(slides=[Slide("slides/plain.svg")])
+        deck = Deck(slides=[Slide("plain")])
         results = process_deck(deck, tmp_path, deck_path)
         assert results[0]["editableFiles"] == [
             {"label": "Layout", "name": "plain.svg", "path": str(slide_path)},
@@ -786,7 +736,7 @@ class TestEditableFiles:
         md_path = slides_dir / "content.md"
         md_path.write_text("# Hello\n", encoding="utf-8")
         deck_path = tmp_path / "deck.py"
-        deck = Deck(slides=[Slide("layout", md="content")])
+        deck = Deck(slides=[Slide("content", svg="layout")])
         results = process_deck(deck, tmp_path, deck_path)
         assert results[0]["editableFiles"] == [
             {"label": "Layout", "name": "layout.svg", "path": str(layout)},
@@ -799,12 +749,26 @@ class TestEditableFiles:
         layout.parent.mkdir(parents=True, exist_ok=True)
         layout.write_text(_LAYOUT_SVG, encoding="utf-8")
         deck_path = tmp_path / "deck.py"
-        deck = Deck(slides=[Slide("layout", md=Inline("# Hello"))])
+        deck = Deck(slides=[Slide("x", svg="layout", md=Inline("# Hello"))])
         results = process_deck(deck, tmp_path, deck_path)
         assert results[0]["editableFiles"] == [
             {"label": "Layout", "name": "layout.svg", "path": str(layout)},
             {"label": "Deck", "name": "deck.py", "path": str(deck_path)},
         ]
+
+    def test_notes_found_by_the_name(self, tmp_path: Path) -> None:
+        svg_path = tmp_path / "slides" / "01-my-topic.svg"
+        svg_path.parent.mkdir()
+        svg_path.write_text(_PLAIN_SVG, encoding="utf-8")
+        notes_path = tmp_path / "notes" / "01-my-topic.md"
+        notes_path.parent.mkdir()
+        notes_path.write_text("Speak slowly.", encoding="utf-8")
+        (slide,) = process_deck(
+            Deck(slides=[Slide("01-my-topic")]), tmp_path, tmp_path / "deck.py"
+        )
+        assert "Speak slowly." in slide["notes"]
+        assert str(notes_path) in [file["path"] for file in slide["editableFiles"]]
+        assert slide["title"] == "My Topic"
 
     def test_file_backed_notes_adds_notes_entry(self, tmp_path: Path) -> None:
         (tmp_path / "slides").mkdir()
@@ -813,7 +777,7 @@ class TestEditableFiles:
         notes_path = tmp_path / "slides" / "plain-notes.md"
         notes_path.write_text("Speak slowly.", encoding="utf-8")
         deck_path = tmp_path / "deck.py"
-        deck = Deck(slides=[Slide("slides/plain.svg", notes="slides/plain-notes.md")])
+        deck = Deck(slides=[Slide("plain", notes="slides/plain-notes.md")])
         results = process_deck(deck, tmp_path, deck_path)
         assert results[0]["editableFiles"] == [
             {"label": "Layout", "name": "plain.svg", "path": str(slide_path)},
@@ -835,7 +799,7 @@ class TestEditableFiles:
         notes_path.write_text("Notes.", encoding="utf-8")
         deck_path = tmp_path / "deck.py"
         deck = Deck(
-            slides=[Slide("layout", md="content", notes="slides/content-notes.md")]
+            slides=[Slide("content", svg="layout", notes="slides/content-notes.md")]
         )
         results = process_deck(deck, tmp_path, deck_path)
         assert results[0]["editableFiles"] == [
@@ -859,7 +823,7 @@ class TestEditableFiles:
         layout = tmp_path / "layouts" / "layout.svg"
         layout.write_text(_svg_with_parent("parent"), encoding="utf-8")
         deck_path = tmp_path / "deck.py"
-        deck = Deck(slides=[Slide("layout")])
+        deck = Deck(slides=[Slide("x", svg="layout")])
         results = process_deck(deck, tmp_path, deck_path)
         assert results[0]["editableFiles"] == [
             {"label": "Parent", "name": "grandparent.svg", "path": str(grandparent)},
@@ -875,7 +839,7 @@ class TestEditableFiles:
         layout.parent.mkdir(parents=True, exist_ok=True)
         layout.write_text(_svg_with_parent("builtin:base"), encoding="utf-8")
         deck_path = tmp_path / "deck.py"
-        deck = Deck(slides=[Slide("layout")])
+        deck = Deck(slides=[Slide("x", svg="layout")])
         results = process_deck(deck, tmp_path, deck_path)
         assert results[0]["editableFiles"] == [
             {"label": "Layout", "name": "layout.svg", "path": str(layout)},
@@ -901,7 +865,7 @@ class TestEditableFiles:
         layout.parent.mkdir(parents=True, exist_ok=True)
         layout.write_text(_svg_with_parent(str(installed_parent)), encoding="utf-8")
         deck_path = tmp_path / "deck.py"
-        deck = Deck(slides=[Slide("layout")])
+        deck = Deck(slides=[Slide("x", svg="layout")])
         results = process_deck(deck, tmp_path, deck_path)
         assert results[0]["editableFiles"] == [
             {"label": "Layout", "name": "layout.svg", "path": str(layout)},
@@ -928,8 +892,8 @@ class TestParseMarkdownOnce:
         monkeypatch.setattr("inkflow.pipeline.parse_markdown_zones", counting)
         deck = Deck(
             slides=[
-                Slide("slides/a.svg", md=Inline("# A\n\nbody")),
-                Slide("slides/b.svg", md=Inline("# B\n\nbody")),
+                Slide("a", md=Inline("# A\n\nbody")),
+                Slide("b", md=Inline("# B\n\nbody")),
             ]
         )
         process_deck(deck, tmp_path, tmp_path / "deck.py")

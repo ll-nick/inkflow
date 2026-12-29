@@ -2,38 +2,214 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from inkflow.manifest import Inline, Slide
-from inkflow.slides import find_svg, load_notes
+import pytest
+
+from inkflow.manifest import Deck, Inline, Slide
+from inkflow.slides import (
+    SlideFileError,
+    find_md,
+    find_notes,
+    find_svg,
+    load_md,
+    load_notes,
+    name_errors,
+    uses_layout,
+)
 
 _SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"/>\n'
 
 
+def _write(path: Path, text: str = _SVG) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    _ = path.write_text(text, encoding="utf-8")
+    return path
+
+
 class TestFindSvg:
-    def _make_slide(self, tmp_path: Path, name: str) -> Path:
-        p = tmp_path / "slides" / name
-        p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(_SVG, encoding="utf-8")
-        return p
+    def test_found_by_the_name(self, tmp_path: Path) -> None:
+        expected = _write(tmp_path / "slides" / "01-title.svg")
+        assert find_svg(Slide("01-title"), tmp_path) == expected
 
-    def test_bare_name_finds_slides_svg(self, tmp_path: Path) -> None:
-        expected = self._make_slide(tmp_path, "title.svg")
-        assert find_svg(Slide("title"), tmp_path) == expected
+    def test_a_name_never_finds_a_layout(self, tmp_path: Path) -> None:
+        _ = _write(tmp_path / "layouts" / "wide.svg")
+        with pytest.raises(SlideFileError, match=r"slides/wide\.svg not found"):
+            _ = find_svg(Slide("wide"), tmp_path)
 
-    def test_svg_filename_finds_slides_svg(self, tmp_path: Path) -> None:
-        expected = self._make_slide(tmp_path, "01-title.svg")
-        assert find_svg(Slide("01-title.svg"), tmp_path) == expected
-
-    def test_explicit_slides_prefix_still_works(self, tmp_path: Path) -> None:
-        expected = self._make_slide(tmp_path, "01-title.svg")
-        assert find_svg(Slide("slides/01-title.svg"), tmp_path) == expected
-
-    def test_bare_name_not_in_slides_falls_through_to_layout(
+    def test_a_bare_svg_is_a_layout_even_if_a_slide_has_that_name(
         self, tmp_path: Path
     ) -> None:
-        layout = tmp_path / "layouts" / "content.svg"
-        layout.parent.mkdir(parents=True, exist_ok=True)
-        layout.write_text(_SVG, encoding="utf-8")
-        assert find_svg(Slide("content"), tmp_path) == layout
+        _ = _write(tmp_path / "slides" / "wide.svg")
+        layout = _write(tmp_path / "layouts" / "wide.svg")
+        assert find_svg(Slide("a", svg="wide"), tmp_path) == layout
+
+    @pytest.mark.parametrize("svg", ["figures/plot.svg", "./figures/plot.svg"])
+    def test_a_path_is_relative_to_the_project(self, tmp_path: Path, svg: str) -> None:
+        _ = _write(tmp_path / "slides" / "a.svg")
+        expected = _write(tmp_path / "figures" / "plot.svg")
+        assert find_svg(Slide("a", svg=svg), tmp_path) == expected
+
+    @pytest.mark.parametrize("svg", ["slides/b.svg", "builtin:nope", "nope"])
+    def test_a_written_svg_has_to_exist(self, tmp_path: Path, svg: str) -> None:
+        _ = _write(tmp_path / "slides" / "a.svg")
+        with pytest.raises(ValueError, match="not found"):
+            _ = find_svg(Slide("a", svg=svg), tmp_path)
+
+    def test_a_drawing_named_like_a_layout_is_suggested(self, tmp_path: Path) -> None:
+        _ = _write(tmp_path / "slides" / "drawing.svg")
+        with pytest.raises(SlideFileError, match=r'write svg="slides/drawing\.svg"'):
+            _ = find_svg(Slide("a", svg="drawing"), tmp_path)
+
+    @pytest.mark.parametrize(
+        ("slide", "advice"),
+        [
+            (Slide("content", md="agenda"), 'Slide("agenda", svg="content")'),
+            (Slide("content", md=Inline("hi")), 'Slide("<name>", svg="content")'),
+            (Slide("fact"), 'Slide("fact", svg="fact")'),
+        ],
+        ids=["old-form", "inline", "own-markdown"],
+    )
+    def test_a_name_meant_as_a_layout_is_explained(
+        self, tmp_path: Path, slide: Slide, advice: str
+    ) -> None:
+        _ = _write(tmp_path / "slides" / "fact.md", "# Fact")
+        with pytest.raises(SlideFileError) as error:
+            _ = find_svg(slide, tmp_path)
+        assert f"{slide.name!r} is a layout. Write {advice}" in str(error.value)
+
+
+class TestUsesLayout:
+    @pytest.mark.parametrize(
+        ("svg", "expected"),
+        [
+            (None, False),
+            ("content", True),
+            ("title.svg", True),
+            ("builtin:content", True),
+            ("local:part/wide", True),
+            ("./title.svg", False),
+            ("layouts/wide.svg", False),
+        ],
+    )
+    def test_the_spelling_decides(self, svg: str | None, expected: bool) -> None:
+        assert uses_layout(Slide("a", svg=svg)) is expected
+
+    @pytest.mark.parametrize("svg", ["title", "title.svg", "./title.svg", "a/title"])
+    def test_agrees_with_where_the_file_is_looked_up(
+        self, tmp_path: Path, svg: str
+    ) -> None:
+        for folder in (".", "a", "layouts"):
+            _ = _write(tmp_path / folder / "title.svg")
+        found = find_svg(Slide("x", svg=svg), tmp_path)
+        assert (found.parent.name == "layouts") is uses_layout(Slide("x", svg=svg))
+
+
+class TestFindMdAndNotes:
+    def test_found_by_the_name(self, tmp_path: Path) -> None:
+        md = _write(tmp_path / "slides" / "a.md", "text")
+        notes = _write(tmp_path / "notes" / "a.md", "text")
+        assert find_md(Slide("a"), tmp_path) == md
+        assert find_notes(Slide("a"), tmp_path) == notes
+
+    def test_missing_by_the_name_is_no_error(self, tmp_path: Path) -> None:
+        assert find_md(Slide("a"), tmp_path) is None
+        assert find_notes(Slide("a"), tmp_path) is None
+
+    def test_what_is_written_wins(self, tmp_path: Path) -> None:
+        _ = _write(tmp_path / "slides" / "a.md", "text")
+        _ = _write(tmp_path / "notes" / "a.md", "text")
+        other = _write(tmp_path / "text" / "other.md", "text")
+        slide = Slide("a", md="text/other.md", notes="text/other.md")
+        assert find_md(slide, tmp_path) == other
+        assert find_notes(slide, tmp_path) == other
+
+    def test_empty_inline_text_ignores_the_files(self, tmp_path: Path) -> None:
+        _ = _write(tmp_path / "slides" / "a.md", "text")
+        _ = _write(tmp_path / "notes" / "a.md", "text")
+        slide = Slide("a", md=Inline(""), notes=Inline(""))
+        md = load_md(slide, tmp_path)
+        assert md is not None
+        assert md.text == ""
+        assert load_notes(slide, tmp_path).text == ""
+
+    @pytest.mark.parametrize(
+        ("written", "advice"),
+        [
+            ("b", "slides/b.md"),
+            ("b.md", "slides/b.md"),
+            ("text/c", "text/c.md"),
+            ("text/gone.md", None),
+            ("", None),
+        ],
+    )
+    def test_a_written_file_has_to_exist(
+        self, tmp_path: Path, written: str, advice: str | None
+    ) -> None:
+        _ = _write(tmp_path / "slides" / "a.md", "text")
+        _ = _write(tmp_path / "slides" / "b.md", "text")
+        _ = _write(tmp_path / "text" / "c.md", "text")
+        with pytest.raises(SlideFileError, match="md file not found") as error:
+            _ = find_md(Slide("a", md=written), tmp_path)
+        hint = f'Write md="{advice}"' if advice else "Write"
+        assert (hint in str(error.value)) is (advice is not None)
+
+    def test_missing_notes_are_suggested_from_the_notes_folder(
+        self, tmp_path: Path
+    ) -> None:
+        _ = _write(tmp_path / "slides" / "b.md", "text")
+        _ = _write(tmp_path / "notes" / "b.md", "text")
+        with pytest.raises(SlideFileError, match=r'Write notes="notes/b\.md"'):
+            _ = find_notes(Slide("a", notes="b"), tmp_path)
+
+
+class TestNameErrors:
+    @pytest.mark.parametrize(
+        ("name", "advice"),
+        [
+            ("title.svg", 'Slide("title")'),
+            ("intro.md", 'Slide("intro")'),
+            ("slides/title.svg", 'Slide("title")'),
+            ("figures/plot.svg", 'Slide("plot", svg="figures/plot.svg")'),
+            ("builtin:center", 'Slide("<name>", svg="builtin:center")'),
+            ("part: one", 'Slide("<name>")'),
+            ("a\\b", 'Slide("b", svg="a/b")'),
+            ("./plot.svg", 'Slide("plot", svg="./plot.svg")'),
+            ("Title.SVG", 'Slide("Title")'),
+        ],
+    )
+    def test_refused_names(self, tmp_path: Path, name: str, advice: str) -> None:
+        errors = name_errors(Deck(slides=[Slide(name)]), tmp_path)
+        assert list(errors) == [name]
+        assert errors[name].endswith(f"Write {advice}")
+
+    @pytest.mark.parametrize("name", ["", " "])
+    def test_empty_names(self, tmp_path: Path, name: str) -> None:
+        assert name in name_errors(Deck(slides=[Slide(name)]), tmp_path)
+
+    @pytest.mark.parametrize("name", ["v1.2-results", "01-intro", "Zwei Wörter"])
+    def test_allowed_names(self, tmp_path: Path, name: str) -> None:
+        assert name_errors(Deck(slides=[Slide(name)]), tmp_path) == {}
+
+    def test_shared_names_count_hidden_slides(self, tmp_path: Path) -> None:
+        deck = Deck(slides=[Slide("a"), Slide("b"), Slide("a", visible=False)])
+        errors = name_errors(deck, tmp_path)
+        assert list(errors) == ["a"]
+        assert errors["a"].startswith("2 slides are called 'a' (")
+        assert ", hidden " in errors["a"]
+
+    def test_slides_that_shared_a_layout_are_explained(self, tmp_path: Path) -> None:
+        deck = Deck(slides=[Slide("content", md="a"), Slide("content", md="b")])
+        assert name_errors(deck, tmp_path)["content"].endswith(
+            '. \'content\' is a layout. Write Slide("a", svg="content")'
+        )
+
+    def test_no_layout_hint_if_the_name_is_not_meant_as_one(
+        self, tmp_path: Path
+    ) -> None:
+        with_svg = Deck(slides=[Slide("content", svg="base")] * 2)
+        assert "is a layout" not in name_errors(with_svg, tmp_path)["content"]
+        _ = _write(tmp_path / "slides" / "content.svg")
+        own_drawing = Deck(slides=[Slide("content"), Slide("content")])
+        assert "is a layout" not in name_errors(own_drawing, tmp_path)["content"]
 
 
 class TestLoadNotes:

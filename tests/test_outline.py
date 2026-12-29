@@ -8,6 +8,7 @@ from typing import cast
 import pytest
 
 from inkflow.deck_writer import DeckModule
+from inkflow.manifest import Deck, Slide
 from inkflow.outline import (
     API_VERSION,
     ContentKind,
@@ -38,33 +39,26 @@ _DECK_PY = textwrap.dedent("""\
             title="Outline test",
             slides=[
                 Slide(
-                    "zoned",
-                    md="intro.md",
-                    notes="notes/intro.md",
+                    "intro",
+                    svg="slides/zoned.svg",
+                    md="slides/intro.md",
                     transition=transitions.Push(),
                     animations=[FadeIn("box"), Frame()],
                 ),
-                Slide("content", id="later", visible=False, notes=Inline("hi")),
+                Slide("later", svg="content", visible=False, notes=Inline("hi")),
                 Slide("missing"),
             ],
         )
 """)
 
-_HIDDEN_NAMESAKE_DECK_PY = textwrap.dedent("""\
-    from inkflow import Deck, Slide
-
-    def main():
-        return Deck(slides=[Slide("content", visible=False), Slide("content")])
-""")
-
-_DUPLICATE_ID_DECK_PY = textwrap.dedent("""\
+_DUPLICATE_NAME_DECK_PY = textwrap.dedent("""\
     from inkflow import Deck, Slide
 
     def main():
         return Deck(slides=[
-            Slide("content", id="same"),
-            Slide("content"),
-            Slide("title", id="same", visible=False),
+            Slide("same", svg="content"),
+            Slide("other", svg="content"),
+            Slide("same", svg="title", visible=False),
         ])
 """)
 
@@ -76,6 +70,8 @@ def outline(tmp_path: Path) -> DeckOutline:
     (tmp_path / "slides" / "intro.md").write_text(
         "::title::\n# Hello\n::content::\nBody\n", encoding="utf-8"
     )
+    (tmp_path / "notes").mkdir()
+    (tmp_path / "notes" / "intro.md").write_text("Say hello.", encoding="utf-8")
     deck_path = tmp_path / "deck.py"
     deck_path.write_text(_DECK_PY, encoding="utf-8")
     return build_outline(DeckModule.load(deck_path).deck, tmp_path, deck_path)
@@ -107,7 +103,7 @@ class TestVisibleSlide:
     def test_identity_and_position(self, outline: DeckOutline) -> None:
         slide = _slide(outline, 0)
 
-        assert (slide.index, slide.number, slide.id) == (0, 1, "intro")
+        assert (slide.index, slide.number, slide.name) == (0, 1, "intro")
         assert slide.title == "Hello"
         assert slide.path == "slides/zoned.svg"
         assert slide.parents == []
@@ -146,37 +142,23 @@ class TestVisibleSlide:
 
 
 class TestHiddenAndBrokenSlides:
-    def test_hidden_slide_keeps_its_explicit_id_but_no_number(
-        self, outline: DeckOutline
-    ) -> None:
+    def test_hidden_slide_has_no_number(self, outline: DeckOutline) -> None:
         slide = _slide(outline, 1)
 
-        assert (slide.index, slide.number, slide.id) == (1, None, "later")
+        assert (slide.index, slide.number, slide.name) == (1, None, "later")
         assert slide.visible is False
         assert slide.notes == ContentRef(ContentKind.INLINE, None)
 
-    def test_duplicate_explicit_id_is_an_error_on_each_slide_that_sets_it(
+    def test_duplicate_name_is_an_error_on_each_slide_that_has_it(
         self, tmp_path: Path
     ) -> None:
         deck_path = tmp_path / "deck.py"
-        deck_path.write_text(_DUPLICATE_ID_DECK_PY, encoding="utf-8")
+        deck_path.write_text(_DUPLICATE_NAME_DECK_PY, encoding="utf-8")
         outline = build_outline(DeckModule.load(deck_path).deck, tmp_path, deck_path)
 
-        message = "duplicate id 'same': content (deck.py:5), hidden title (deck.py:7)"
-        assert [slide.id for slide in outline.slides] == ["same", "content", "same"]
+        message = "2 slides are called 'same' (deck.py:5, hidden deck.py:7)"
+        assert [slide.name for slide in outline.slides] == ["same", "other", "same"]
         assert [slide.errors for slide in outline.slides] == [[message], [], [message]]
-
-    def test_hidden_slide_shares_the_numbering_of_inferred_ids(
-        self, tmp_path: Path
-    ) -> None:
-        deck_path = tmp_path / "deck.py"
-        deck_path.write_text(_HIDDEN_NAMESAKE_DECK_PY, encoding="utf-8")
-        outline = build_outline(DeckModule.load(deck_path).deck, tmp_path, deck_path)
-
-        assert [(slide.number, slide.id) for slide in outline.slides] == [
-            (None, "content"),
-            (1, "content-2"),
-        ]
 
     def test_layout_outside_the_project_is_named_by_reference(
         self, outline: DeckOutline
@@ -194,3 +176,14 @@ class TestHiddenAndBrokenSlides:
         assert slide.zones is None
         assert len(slide.errors) == 1
         assert slide.number == 2
+
+    def test_missing_md_and_notes_are_errors(self, tmp_path: Path) -> None:
+        deck = Deck(slides=[Slide("a", svg="content", md="gone.md", notes="lost.md")])
+        slide = build_outline(deck, tmp_path, tmp_path / "deck.py").slides[0]
+
+        assert slide.md == ContentRef(ContentKind.FILE, "gone.md")
+        assert slide.notes == ContentRef(ContentKind.FILE, "lost.md")
+        assert slide.errors == [
+            "md file not found: 'gone.md'",
+            "notes file not found: 'lost.md'",
+        ]

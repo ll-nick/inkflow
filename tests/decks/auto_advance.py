@@ -81,8 +81,10 @@ def main() -> Deck:
         # A slow crossfade so the entry is calm and the cascade is the star.
         transition=transitions.Crossfade(duration=0.8),
         slides=[
-            Slide("auto-advance", id="cascade", animations=CASCADE),
-            Slide("auto-advance-on-enter", id="on-enter", animations=ON_ENTER),
-            Slide("content", id="reveals", md=REVEALS),
+            Slide("cascade", svg="slides/auto-advance.svg", animations=CASCADE),
+            Slide(
+                "on-enter", svg="slides/auto-advance-on-enter.svg", animations=ON_ENTER
+            ),
+            Slide("reveals", svg="content", md=REVEALS),
         ],
     )

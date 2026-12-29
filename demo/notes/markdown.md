@@ -8,6 +8,6 @@ no JavaScript math library needed in the browser.
 `::steps::` (plural) does the same but wraps each list-item, paragraph and definition-list term in its own
 step automatically.
 
-Cross-slide links use the `slide:id` protocol: `[label](slide:deck-py)` navigates
-directly to the slide whose `id=` matches. Footnotes are standard Markdown and
+Cross-slide links use the `slide:name` protocol: `[label](slide:deckpy)` navigates
+directly to the slide with that name. Footnotes are standard Markdown and
 render at the bottom of the page.

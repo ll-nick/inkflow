@@ -54,14 +54,14 @@ def _setup(tmp_path: Path) -> Path:
 
 class TestVerifySlideSource:
     def test_missing_svg_is_error(self, tmp_path: Path) -> None:
-        slide = Slide("slides/missing.svg")
+        slide = Slide("missing")
         issues = verify_slide(slide, tmp_path, None, _preview(tmp_path))
         assert any(level == "error" and "not found" in msg for level, msg in issues)
 
     def test_missing_layout_lists_available(self, tmp_path: Path) -> None:
         # A bare, unresolvable layout name enumerates the layouts that do exist
         # (here just the built-ins, since there is no project/theme layouts dir).
-        slide = Slide("nonexistent-layout")
+        slide = Slide("x", svg="nonexistent-layout")
         issues = verify_slide(slide, tmp_path, None, _preview(tmp_path))
         errors = [msg for level, msg in issues if level == "error"]
         assert any("nonexistent-layout" in m and "not found" in m for m in errors)
@@ -69,7 +69,7 @@ class TestVerifySlideSource:
 
     def test_clean_slide_has_no_issues(self, tmp_path: Path) -> None:
         src = _setup(tmp_path)
-        slide = Slide(str(src))
+        slide = Slide("x", svg=str(src))
         issues = verify_slide(slide, tmp_path, None, _preview(tmp_path))
         assert issues == []
 
@@ -77,21 +77,21 @@ class TestVerifySlideSource:
 class TestVerifyFiles:
     def test_missing_md_is_error(self, tmp_path: Path) -> None:
         src = _setup(tmp_path)
-        slide = Slide(str(src), md="slides/missing.md")
+        slide = Slide("x", svg=str(src), md="slides/missing.md")
         issues = verify_slide(slide, tmp_path, None, _preview(tmp_path))
-        assert any("markdown not found" in msg for _, msg in issues)
+        assert any("md file not found" in msg for _, msg in issues)
 
     def test_present_md_no_issue(self, tmp_path: Path) -> None:
         src = _setup(tmp_path)
         md = tmp_path / "slides" / "01-title.md"
         md.write_text("# Hello\n", encoding="utf-8")
-        slide = Slide(str(src), md="slides/01-title.md")
+        slide = Slide("x", svg=str(src), md="slides/01-title.md")
         issues = verify_slide(slide, tmp_path, None, _preview(tmp_path))
-        assert not any("markdown not found" in msg for _, msg in issues)
+        assert not any("md file not found" in msg for _, msg in issues)
 
     def test_missing_notes_path_is_error(self, tmp_path: Path) -> None:
         src = _setup(tmp_path)
-        slide = Slide(str(src), notes="notes/missing.md")
+        slide = Slide("x", svg=str(src), notes="notes/missing.md")
         issues = verify_slide(slide, tmp_path, None, _preview(tmp_path))
         assert any("notes file not found" in msg for _, msg in issues)
 
@@ -99,7 +99,7 @@ class TestVerifyFiles:
 class TestVerifyMedia:
     def test_missing_local_media_is_error(self, tmp_path: Path) -> None:
         src = _setup(tmp_path)
-        slide = Slide(str(src), zones={"content": Image("assets/missing.jpg")})
+        slide = Slide("x", svg=str(src), zones={"content": Image("assets/missing.jpg")})
         issues = verify_slide(slide, tmp_path, None, _preview(tmp_path))
         assert any("media not found" in msg for _, msg in issues)
 
@@ -109,21 +109,23 @@ class TestVerifyMedia:
         assets.mkdir()
         img = assets / "photo.jpg"
         img.write_bytes(b"")
-        slide = Slide(str(src), zones={"content": Image("assets/photo.jpg")})
+        slide = Slide("x", svg=str(src), zones={"content": Image("assets/photo.jpg")})
         issues = verify_slide(slide, tmp_path, None, _preview(tmp_path))
         assert not any("media" in msg for _, msg in issues)
 
     def test_url_media_skipped(self, tmp_path: Path) -> None:
         src = _setup(tmp_path)
         slide = Slide(
-            str(src), zones={"content": Image("https://example.com/photo.jpg")}
+            "x", svg=str(src), zones={"content": Image("https://example.com/photo.jpg")}
         )
         issues = verify_slide(slide, tmp_path, None, _preview(tmp_path))
         assert not any("media" in msg for _, msg in issues)
 
     def test_protocol_relative_url_skipped(self, tmp_path: Path) -> None:
         src = _setup(tmp_path)
-        slide = Slide(str(src), zones={"content": Image("//example.com/photo.jpg")})
+        slide = Slide(
+            "x", svg=str(src), zones={"content": Image("//example.com/photo.jpg")}
+        )
         issues = verify_slide(slide, tmp_path, None, _preview(tmp_path))
         assert not any("media" in msg for _, msg in issues)
 
@@ -140,7 +142,7 @@ class TestVerifyZones:
         self, tmp_path: Path
     ) -> None:
         src = _setup(tmp_path)
-        slide = Slide(str(src), zones={"nonexistent": "text"})
+        slide = Slide("x", svg=str(src), zones={"nonexistent": "text"})
         issues = verify_slide(slide, tmp_path, None, _preview(tmp_path))
         assert any("zone #zone-nonexistent not found" in msg for _, msg in issues)
 
@@ -148,7 +150,7 @@ class TestVerifyZones:
         self, tmp_path: Path
     ) -> None:
         layout = self._write_layout(tmp_path)
-        slide = Slide(str(layout), zones={"content": "hello"})
+        slide = Slide("x", svg=str(layout), zones={"content": "hello"})
         issues = verify_slide(slide, tmp_path, None, _preview(tmp_path))
         assert not any("zone" in msg for _, msg in issues)
 
@@ -156,7 +158,7 @@ class TestVerifyZones:
         src = _setup(tmp_path)
         md = tmp_path / "slides" / "01-title.md"
         md.write_text("::missing-zone::\nhello\n", encoding="utf-8")
-        slide = Slide(str(src), md="slides/01-title.md")
+        slide = Slide("x", svg=str(src), md="slides/01-title.md")
         issues = verify_slide(slide, tmp_path, None, _preview(tmp_path))
         assert any(
             "zone #zone-missing-zone" in msg and "from markdown" in msg
@@ -167,7 +169,7 @@ class TestVerifyZones:
         src = _setup(tmp_path)
         md = tmp_path / "slides" / "01-title.md"
         md.write_text("::notes::\nsome speaker notes\n", encoding="utf-8")
-        slide = Slide(str(src), md="slides/01-title.md")
+        slide = Slide("x", svg=str(src), md="slides/01-title.md")
         issues = verify_slide(slide, tmp_path, None, _preview(tmp_path))
         assert not any("zone" in msg for _, msg in issues)
 
@@ -175,7 +177,7 @@ class TestVerifyZones:
 class TestVerifyAnimations:
     def test_missing_animation_element_is_error(self, tmp_path: Path) -> None:
         src = _setup(tmp_path)
-        slide = Slide(str(src), animations=[FadeIn("nonexistent")])
+        slide = Slide("x", svg=str(src), animations=[FadeIn("nonexistent")])
         issues = verify_slide(slide, tmp_path, None, _preview(tmp_path))
         assert any(
             "animation element #nonexistent not found" in msg for _, msg in issues
@@ -183,7 +185,7 @@ class TestVerifyAnimations:
 
     def test_missing_frame_target_is_error(self, tmp_path: Path) -> None:
         src = _setup(tmp_path)
-        slide = Slide(str(src), animations=[Frame("nonexistent")])
+        slide = Slide("x", svg=str(src), animations=[Frame("nonexistent")])
         issues = verify_slide(slide, tmp_path, None, _preview(tmp_path))
         assert any(
             level == "error" and msg.startswith("frame target #nonexistent not found")
@@ -196,7 +198,10 @@ class TestVerifyAnimations:
         location = source_location(cue)
         assert location is not None
         issues = verify_slide(
-            Slide(str(src), animations=[cue]), tmp_path, None, _preview(tmp_path)
+            Slide("x", svg=str(src), animations=[cue]),
+            tmp_path,
+            None,
+            _preview(tmp_path),
         )
         expected_suffix = f"({Path(__file__).as_posix()}:{location.line})"
         assert any(msg.endswith(expected_suffix) for _, msg in issues)
@@ -209,7 +214,9 @@ class TestVerifyAnimations:
         namespace: dict[str, object] = {}
         exec(compile(deck_file.read_text(), str(deck_file), "exec"), namespace)
         slide = Slide(
-            str(_setup(tmp_path)), animations=[cast("FadeIn", namespace["CUE"])]
+            "x",
+            svg=str(_setup(tmp_path)),
+            animations=[cast("FadeIn", namespace["CUE"])],
         )
         issues = verify_slide(slide, tmp_path, None, _preview(tmp_path))
         assert any(msg.endswith(" (deck.py:3)") for _, msg in issues)
@@ -218,25 +225,25 @@ class TestVerifyAnimations:
         self, tmp_path: Path
     ) -> None:
         src = _setup(tmp_path)
-        slide = Slide(str(src), animations=[Frame("my-rect"), Frame()])
+        slide = Slide("x", svg=str(src), animations=[Frame("my-rect"), Frame()])
         issues = verify_slide(slide, tmp_path, None, _preview(tmp_path))
         assert not any("frame target" in msg for _, msg in issues)
 
     def test_present_animation_element_no_error(self, tmp_path: Path) -> None:
         src = _setup(tmp_path)
-        slide = Slide(str(src), animations=[FadeIn("my-rect")])
+        slide = Slide("x", svg=str(src), animations=[FadeIn("my-rect")])
         issues = verify_slide(slide, tmp_path, None, _preview(tmp_path))
         assert not any("animation element" in msg for _, msg in issues)
 
     def test_missing_play_video_target_is_error(self, tmp_path: Path) -> None:
         src = _setup(tmp_path)
-        slide = Slide(str(src), animations=[PlayVideo("nope")])
+        slide = Slide("x", svg=str(src), animations=[PlayVideo("nope")])
         issues = verify_slide(slide, tmp_path, None, _preview(tmp_path))
         assert any("PlayVideo target #zone-nope not found" in msg for _, msg in issues)
 
     def test_present_play_video_target_no_error(self, tmp_path: Path) -> None:
         src = _setup(tmp_path)
-        slide = Slide(str(src), animations=[PlayVideo("media")])
+        slide = Slide("x", svg=str(src), animations=[PlayVideo("media")])
         issues = verify_slide(slide, tmp_path, None, _preview(tmp_path))
         assert not any("not found" in msg for _, msg in issues)
 
@@ -244,7 +251,8 @@ class TestVerifyAnimations:
         src = _setup(tmp_path)
         (tmp_path / "clip.mp4").write_bytes(b"")
         slide = Slide(
-            str(src),
+            "x",
+            svg=str(src),
             zones={"media": Video("clip.mp4", autoplay=True)},
             animations=[PlayVideo("media")],
         )
@@ -288,7 +296,7 @@ class TestVerifyDefaultZone:
         layout = self._write_layout(tmp_path, _QUOTE_LAYOUT_NO_DEFAULT, "quote.svg")
         md = tmp_path / "slide.md"
         md.write_text("This is a quote body.\n", encoding="utf-8")
-        slide = Slide(str(layout), md=str(md))
+        slide = Slide("x", svg=str(layout), md=str(md))
         issues = verify_slide(slide, tmp_path, None, _preview(tmp_path))
         assert any(
             level == "error" and "inkflow:default-zone" in msg for level, msg in issues
@@ -298,7 +306,7 @@ class TestVerifyDefaultZone:
         layout = self._write_layout(tmp_path, _QUOTE_LAYOUT_WITH_DEFAULT, "quote.svg")
         md = tmp_path / "slide.md"
         md.write_text("This is a quote body.\n", encoding="utf-8")
-        slide = Slide(str(layout), md=str(md))
+        slide = Slide("x", svg=str(layout), md=str(md))
         issues = verify_slide(slide, tmp_path, None, _preview(tmp_path))
         assert not any("inkflow:default-zone" in msg for _, msg in issues)
 
@@ -320,7 +328,7 @@ class TestVerifyOverlays:
             tmp_path, "footer", '<rect id="zone-note" width="10" height="10"/>'
         )
         slide = Slide(
-            "slides/01-title.svg",
+            "01-title",
             zones={"note": "hi"},
             overlays=[Overlay("footer")],
         )
@@ -332,7 +340,7 @@ class TestVerifyOverlays:
         _setup(tmp_path)
         self._overlay(tmp_path, "footer", '<g id="badge"/>')
         slide = Slide(
-            "slides/01-title.svg",
+            "01-title",
             animations=[FadeIn("badge")],
             overlays=[Overlay("footer")],
         )
@@ -341,7 +349,7 @@ class TestVerifyOverlays:
     def test_opaque_overlay_is_error(self, tmp_path: Path) -> None:
         _setup(tmp_path)
         self._overlay(tmp_path, "solid", '<rect width="1920" height="1080"/>')
-        slide = Slide("slides/01-title.svg", overlays=[Overlay("solid")])
+        slide = Slide("01-title", overlays=[Overlay("solid")])
         issues = verify_slide(slide, tmp_path, None, _preview(tmp_path))
         assert any(level == "error" and "full-canvas" in msg for level, msg in issues)
 
@@ -350,7 +358,7 @@ class TestVerifyOverlays:
         self._overlay(tmp_path, "solid", '<rect width="1920" height="1080"/>')
         self._overlay(tmp_path, "chrome", '<g id="badge"/>', 'inkflow:parent="solid"')
         _setup(tmp_path)
-        slide = Slide("slides/01-title.svg", overlays=[Overlay("chrome")])
+        slide = Slide("01-title", overlays=[Overlay("chrome")])
         issues = verify_slide(slide, tmp_path, None, _preview(tmp_path))
         assert any("solid.svg" in msg for _, msg in issues)
 
@@ -359,14 +367,14 @@ class TestVerifyOverlays:
         self._overlay(
             tmp_path, "footer", '<rect id="zone-media" width="10" height="10"/>'
         )
-        slide = Slide("slides/01-title.svg", overlays=[Overlay("footer")])
+        slide = Slide("01-title", overlays=[Overlay("footer")])
         issues = verify_slide(slide, tmp_path, None, _preview(tmp_path))
         assert any(level == "warn" and "zone-media" in msg for level, msg in issues)
 
     def test_deck_overlays_used_when_slide_sets_none(self, tmp_path: Path) -> None:
         _setup(tmp_path)
         self._overlay(tmp_path, "solid", '<rect width="1920" height="1080"/>')
-        slide = Slide("slides/01-title.svg")
+        slide = Slide("01-title")
         preview = _preview(tmp_path, [Overlay("solid")])
         issues = verify_slide(slide, tmp_path, None, preview)
         assert any("full-canvas" in msg for _, msg in issues)
@@ -374,7 +382,7 @@ class TestVerifyOverlays:
     def test_slide_opt_out_beats_deck_overlays(self, tmp_path: Path) -> None:
         _setup(tmp_path)
         self._overlay(tmp_path, "solid", '<rect width="1920" height="1080"/>')
-        slide = Slide("slides/01-title.svg", overlays=[])
+        slide = Slide("01-title", overlays=[])
         preview = _preview(tmp_path, [Overlay("solid")])
         issues = verify_slide(slide, tmp_path, None, preview)
         assert not any("full-canvas" in msg for _, msg in issues)
@@ -386,7 +394,7 @@ class TestVerifySyncCheck:
         overlays = tmp_path / "overlays"
         overlays.mkdir()
         (overlays / "footer.svg").write_text(_OVERLAY_SVG, encoding="utf-8")
-        slide = Slide("slides/01-title.svg", overlays=[Overlay("footer")])
+        slide = Slide("01-title", overlays=[Overlay("footer")])
         preview = _preview(tmp_path)
         request = svg.SvgSyncRequest((slide_path,))
         svg.sync(request, OpContext(preview.deck, tmp_path)).apply()
@@ -398,7 +406,7 @@ class TestVerifySyncCheck:
         # A built-in layout can never carry a project's chrome, and nothing may
         # write into the installed package, so it must not be reported.
         _setup(tmp_path)
-        slide = Slide("builtin:center")
+        slide = Slide("x", svg="builtin:center")
         preview = _preview(tmp_path, [Overlay("footer")])
         assert not any(
             "stale" in msg for _, msg in verify_slide(slide, tmp_path, None, preview)

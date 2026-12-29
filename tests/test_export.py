@@ -86,8 +86,8 @@ _ASSET_DECK = """\
 return Deck(
     embed_fonts=False,
     slides=[
-        Slide('slides/s.svg', zones={'content': '![cat](assets/cat.png)'}),
-        Slide('slides/s.svg', zones={'content': Image('media/photo.png')}),
+        Slide('s', zones={'content': '![cat](assets/cat.png)'}),
+        Slide('t', svg='slides/s.svg', zones={'content': Image('media/photo.png')}),
     ],
 )"""
 
@@ -95,7 +95,7 @@ _REMOTE_DECK = """\
 return Deck(
     embed_fonts=False,
     slides=[
-        Slide('slides/s.svg', zones={'content': (
+        Slide('s', zones={'content': (
             '![remote](https://example.com/x.png)\\n\\n'
             '![data](data:image/png;base64,AAAA)'
         )}),
@@ -105,33 +105,33 @@ return Deck(
 _EMPTY_DECK = """\
 return Deck(
     embed_fonts=False,
-    slides=[Slide('slides/s.svg', visible=False)],
+    slides=[Slide('s', visible=False)],
 )"""
 
 _ONE_SLIDE_DECK = """\
 return Deck(
     embed_fonts=False,
-    slides=[Slide('slides/s.svg', zones={'content': 'hi'})],
+    slides=[Slide('s', zones={'content': 'hi'})],
 )"""
 
 _NOTES_IMAGE_DECK = """\
 return Deck(
     embed_fonts=False,
     slides=[
-        Slide('slides/s.svg', notes='notes/s.md', zones={'content': 'hi'}),
+        Slide('s', notes='notes/s.md', zones={'content': 'hi'}),
     ],
 )"""
 
 _MD_DECK = """\
 return Deck(
     embed_fonts=False,
-    slides=[Slide('slides/s.svg', zones={'content': '![cat](assets/cat.png)'})],
+    slides=[Slide('s', zones={'content': '![cat](assets/cat.png)'})],
 )"""
 
 _MD_FILE_DECK = """\
 return Deck(
     embed_fonts=False,
-    slides=[Slide('slides/s.svg', md='slides/guide.md')],
+    slides=[Slide('s', md='slides/guide.md')],
 )"""
 
 _THEME_DECK = """\
@@ -143,14 +143,14 @@ from mytheme import MyTheme
 return Deck(
     embed_fonts=False,
     theme=MyTheme(),
-    slides=[Slide('theme:branded', zones={{'content': 'hi'}})],
+    slides=[Slide('s', svg='theme:branded', zones={{'content': 'hi'}})],
 )"""
 
 _POSTER_DECK = """\
 return Deck(
     embed_fonts=False,
     slides=[
-        Slide('slides/s.svg', zones={
+        Slide('s', zones={
             'content': Video('media/clip.mp4', poster='assets/thumb.png'),
         }),
     ],
@@ -547,7 +547,7 @@ class TestCustomTypeMarker:
                 def main() -> Deck:
                     gc.collect()  # collect before the pipeline resolves markers
                     marker = "::content::\\n::step type=Spark intensity=4::\\nHi\\n"
-                    slide = Slide("slides/s.svg", md=Inline(marker))
+                    slide = Slide("s", md=Inline(marker))
                     return Deck(embed_fonts=False, slides=[slide])
             """),
             encoding="utf-8",

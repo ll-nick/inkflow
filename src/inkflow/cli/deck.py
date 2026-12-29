@@ -24,7 +24,7 @@ from inkflow.outline import API_VERSION, DeckOutline, SlideOutline, build_outlin
     help=f"Print the outline as JSON (API {API_VERSION}) on stdout.",
 )
 def deck_show(deck_path: Path, as_json: bool) -> None:
-    """Describe every slide: id, source, zones and cues.
+    """Describe every slide: name, SVG, zones and cues.
 
     Hidden slides are included. ZONES lists every zone the composed slide offers,
     with the filled ones in bold and the default zone underlined.
@@ -47,16 +47,16 @@ def _print_outline(outline: DeckOutline) -> None:
     )
     table = Table(box=rich_box.ROUNDED, header_style="bold", show_header=True)
     table.add_column("#", justify="right")
-    table.add_column("ID", style="bold")
-    table.add_column("SRC")
+    table.add_column("NAME", style="bold")
+    table.add_column("SVG")
     table.add_column("ZONES")
     table.add_column("CUES", justify="right")
     table.add_column("DEFINED", style="dim")
     for slide in outline.slides:
         table.add_row(
             str(slide.number) if slide.number is not None else "[dim]hidden[/dim]",
-            escape(slide.id),
-            escape(slide.src),
+            escape(slide.name),
+            escape(slide.svg or slide.path or ""),
             _zones_cell(slide),
             str(len(slide.cues)) if slide.cues else "",
             escape(_defined_cell(slide)),
@@ -67,7 +67,7 @@ def _print_outline(outline: DeckOutline) -> None:
     for slide in outline.slides:
         for error in slide.errors:
             console.print(
-                f"[bold red]error[/bold red]  {escape(slide.id)}  "
+                f"[bold red]error[/bold red]  {escape(slide.name)}  "
                 + f"[red]{escape(error)}[/red]"
             )
 

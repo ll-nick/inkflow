@@ -36,20 +36,20 @@ def main() -> Deck:
     return Deck(
         slides=[
             Slide(
-                "builtin:title",
-                id="svg-only",
+                "svg-only",
+                svg="builtin:title",
                 zones={"title": "SVG only: Edit acts directly, no dropdown"},
             ),
-            Slide("builtin:content", id="content-file", md="edit-content"),
+            Slide("content-file", svg="builtin:content", md="slides/edit-content.md"),
             Slide(
-                "builtin:content",
-                id="content-and-notes",
-                md="edit-content-and-notes",
+                "content-and-notes",
+                svg="builtin:content",
+                md="slides/edit-content-and-notes.md",
                 notes="slides/edit-notes.md",
             ),
             Slide(
-                "layouts/edit-parent-child",
-                id="layout-with-parent",
+                "layout-with-parent",
+                svg="layouts/edit-parent-child",
                 zones={"title": "This layout has a parent: Layout + Parent"},
             ),
         ],

@@ -7,10 +7,9 @@ def main() -> Deck:
         slides=[
             Slide("title"),
             Slide("just-svg"),
-            Slide("just-md", md="just-md", transition=Morph()),
+            Slide("just-md", transition=Morph()),
             Slide(
                 "get-started",
-                md="get-started",
                 transition=Morph(),
             ),
         ],

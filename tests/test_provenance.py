@@ -38,7 +38,7 @@ class TestCallSite:
             from inkflow import Slide
 
             SLIDES = [
-                Slide("title.svg"),
+                Slide("title"),
                 Slide(
                     "content",
                     md="intro.md",
@@ -50,7 +50,7 @@ class TestCallSite:
         title, content = cast("list[Slide]", namespace["SLIDES"])
 
         assert _location(title) == SourceLocation(
-            path=deck_file, line=4, column=4, end_line=4, end_column=22
+            path=deck_file, line=4, column=4, end_line=4, end_column=18
         )
         assert _location(content) == SourceLocation(
             path=deck_file, line=5, column=4, end_line=8, end_column=5
@@ -133,7 +133,7 @@ class TestInvisibleToTheDataModel:
 
         assert _location(first) != _location(second)
         assert first == second
-        assert repr(first) == "Slide(src='x', id=None, md=None, zones={}, " + (
+        assert repr(first) == "Slide(name='x', svg=None, md=None, zones={}, " + (
             "animations=[], transition=None, overlays=None, extra_style=None, "
             + "title=None, notes=None, visible=True, font_size=None)"
         )

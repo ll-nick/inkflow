@@ -36,9 +36,9 @@ SLOW = 3.0
 def pair(name: str) -> list[Slide]:
     """The two slides of one case: cut in, then morph across."""
     return [
-        Slide(f"slides/morph-{name}-a.svg", transition=transitions.Cut()),
+        Slide(f"morph-{name}-a", transition=transitions.Cut()),
         Slide(
-            f"slides/morph-{name}-b.svg",
+            f"morph-{name}-b",
             transition=transitions.Morph(duration=SLOW),
         ),
     ]
@@ -47,7 +47,7 @@ def pair(name: str) -> list[Slide]:
 def main() -> Deck:
     return Deck(
         slides=[
-            Slide("slides/title.svg"),
+            Slide("title"),
             *pair("paths"),
             *pair("stroke"),
             *pair("fallback"),

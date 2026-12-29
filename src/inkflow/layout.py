@@ -79,6 +79,15 @@ def _read_parent_attr(svg_path: Path) -> str | None:
 
 # ── Path resolution ───────────────────────────────────────────────────────────
 
+LAYOUT_PREFIXES = ("local:", "theme:", "builtin:")
+
+
+def names_layout(parent_str: str) -> bool:
+    """Whether `resolve_parent_path` takes the string as a name, not as a path."""
+    return parent_str.startswith(LAYOUT_PREFIXES) or (
+        "/" not in parent_str and not Path(parent_str).is_absolute()
+    )
+
 
 def resolve_parent_path(
     parent_str: str,

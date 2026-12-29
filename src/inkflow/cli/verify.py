@@ -9,11 +9,10 @@ from rich.markup import escape
 from inkflow import edits
 from inkflow.cli._common import Project, deck_option, main
 from inkflow.enums import ColorMode
-from inkflow.ids import duplicate_id_errors
 from inkflow.logging import console
 from inkflow.manifest import Slide
 from inkflow.provenance import written_at
-from inkflow.slides import find_svg
+from inkflow.slides import find_svg, name_errors, name_problem
 from inkflow.themes import Theme
 from inkflow.verify import verify_slide
 
@@ -35,17 +34,18 @@ def verify_cmd(
 
     Runs per-slide checks and prints an `ok` / `error` / `warn` line for each,
     labelled with where the slide is written in deck.py.
-    Errors: the SVG source, `.md`, notes file, or `Media.src` is missing; a zone id
+    Errors: the SVG, `.md`, notes file, or `Media.src` is missing; a zone id
     (from `zones` keys or `::zone::` markers) or an animation element id is absent
-    from the composed SVG; two slides set the same `id=`; an entry of `EDITS` names
-    a slide that is missing or not unique, unless `EDITS` removes it anyway; an
+    from the composed SVG; two slides have the same name, or a name is not allowed;
+    an entry of `EDITS` names a slide that is missing or not unique, unless `EDITS`
+    removes it anyway; an
     overlay paints an opaque full-canvas rect, which would hide the slide. Warnings:
     animation steps are not contiguous from 1, a zone id is declared twice after
     composition, or layout layers are stale (run `inkflow svg sync`).
 
     Exits 1 on any error, or on any warning when `--strict` is set. Hidden slides
-    (`visible=False`) are skipped unless `--all` is passed, except for duplicate
-    ids and `EDITS`, which are always checked across the whole deck.
+    (`visible=False`) are skipped unless `--all` is passed, except for names and
+    `EDITS`, which are always checked across the whole deck.
     """
 
     project = Project.load(deck_path)
@@ -67,9 +67,9 @@ def verify_cmd(
     preview = project.preview_context(deck_obj.effective_mode == ColorMode.DARK)
 
     has_error = has_warn = False
-    # Checked on the whole deck, because a duplicate stops the build even when the
-    # slides that share the id are hidden or not among FILES.
-    for message in duplicate_id_errors(deck_obj.slides, project_dir).values():
+    # Checked on the whole deck, because a wrong name stops the build even when its
+    # slide is hidden or not among FILES.
+    for message in name_errors(deck_obj, project_dir).values():
         has_error = True
         _print_slide_issues(deck_path.name, [("error", message)])
     for edit in edits.skipped(deck_obj):
@@ -77,13 +77,15 @@ def verify_cmd(
             has_error = True
             _print_slide_issues(deck_path.name, [("error", edit.message)])
     for slide in slides:
+        if name_problem(slide.name) is not None:
+            continue
         issues = verify_slide(slide, project_dir, theme, preview)
         for level, _ in issues:
             if level == "error":
                 has_error = True
             else:
                 has_warn = True
-        _print_slide_issues(slide.src + written_at(slide, project_dir), issues)
+        _print_slide_issues(slide.name + written_at(slide, project_dir), issues)
 
     if has_error or (strict and has_warn):
         sys.exit(1)

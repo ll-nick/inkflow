@@ -78,10 +78,12 @@ def main() -> Deck:
     return Deck(
         theme=Sunset(),
         slides=[
-            Slide("content", id="sunset", md=_INTRO),
-            Slide("content", md=_MARKDOWN),
+            Slide("sunset", svg="content", md=_INTRO),
+            Slide("markdown", svg="content", md=_MARKDOWN),
             Slide(
-                "center", md=Inline("# Centered\n\nvia the `center` built-in layout")
+                "centered",
+                svg="center",
+                md=Inline("# Centered\n\nvia the `center` built-in layout"),
             ),
         ],
     )

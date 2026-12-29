@@ -34,8 +34,8 @@ def main() -> Deck:
         transition=transitions.Crossfade(),
         slides=[
             Slide(
-                "slides/zoom-pipeline.svg",
-                id="pipeline",
+                "pipeline",
+                svg="slides/zoom-pipeline.svg",
                 animations=[
                     animations.Frame("frame-ingest", Trigger.WITH_PREVIOUS, duration=0),
                     animations.Frame("frame-queue"),
@@ -46,8 +46,8 @@ def main() -> Deck:
                 ],
             ),
             Slide(
-                "slides/zoom-dive.svg",
-                id="dive",
+                "dive",
+                svg="slides/zoom-dive.svg",
                 animations=[
                     animations.Frame("corner", Trigger.WITH_PREVIOUS, duration=1.2),
                     animations.Frame("note-a", margin=20),
@@ -55,8 +55,8 @@ def main() -> Deck:
                 ],
             ),
             Slide(
-                "slides/zoom-framing.svg",
-                id="framing",
+                "framing",
+                svg="slides/zoom-framing.svg",
                 animations=[
                     animations.Frame("timeline", margin=20),
                     animations.Frame("column", margin=20),
@@ -66,8 +66,8 @@ def main() -> Deck:
                 ],
             ),
             Slide(
-                "content",
-                id="layout",
+                "layout",
+                svg="content",
                 transition=transitions.Push(),
                 md=Inline(
                     "# Zones are targets too\n\n"
@@ -80,16 +80,16 @@ def main() -> Deck:
                 ],
             ),
             Slide(
-                "slides/zoom-morph-a.svg",
-                id="morph-a",
+                "morph-a",
+                svg="slides/zoom-morph-a.svg",
                 transition=transitions.Cut(),
                 animations=[
                     animations.Frame("frame-left", Trigger.WITH_PREVIOUS, duration=0),
                 ],
             ),
             Slide(
-                "slides/zoom-morph-b.svg",
-                id="morph-b",
+                "morph-b",
+                svg="slides/zoom-morph-b.svg",
                 transition=transitions.Morph(duration=2.0),
                 animations=[
                     animations.Frame("frame-right", Trigger.WITH_PREVIOUS, duration=0),
