@@ -190,7 +190,7 @@ inkflow verify --strict   # exit 1 on warnings too
 ```
 
 **Errors** are things that will not render:
-a missing SVG, `.md`, notes file or media file,
+a missing SVG, `.md`, notes file, CSS file or media file,
 a zone id or animation element id that is not in the composed slide,
 two slides with the same name,
 an entry of [`EDITS`](slides.md#changing-the-slide-list-with-commands) whose slide is missing or does not have a name of its own (unless the list removes that slide anyway),

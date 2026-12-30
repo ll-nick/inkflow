@@ -493,6 +493,44 @@ class TestVerify:
         assert "no-file.svg" in result.output
 
     @pytest.mark.usefixtures("project")
+    @pytest.mark.parametrize("command", ["verify", "verify slides/01.svg", "build"])
+    @pytest.mark.parametrize(
+        ("css", "message"),
+        [
+            ("missing.css", " {field} file not found: missing.css"),
+            ("slides", " {field} file not found: slides"),
+            ("latin.css", "cannot read {field} file latin.css"),
+        ],
+    )
+    @pytest.mark.parametrize(
+        ("field", "deck"),
+        [
+            ("style", "Deck([Slide('01')], style={css})"),
+            ("extra_style", "Deck([Slide('01', extra_style={css})])"),
+        ],
+    )
+    def test_an_unreadable_css_file_is_an_error(
+        self,
+        runner: CliRunner,
+        command: str,
+        css: str,
+        message: str,
+        field: str,
+        deck: str,
+    ) -> None:
+        Path("latin.css").write_bytes("/* ä */".encode("latin-1"))
+        Path("deck.py").write_text(
+            "from pathlib import Path\nfrom inkflow import Deck, Slide\n"
+            + f"def main():\n    return {deck.format(css=f'Path({css!r})')}\n",
+            encoding="utf-8",
+        )
+        result = runner.invoke(main, command.split())
+        assert result.exit_code == 1
+        assert isinstance(result.exception, SystemExit)
+        output = " ".join(result.output.split())
+        assert message.format(field=field) in output
+
+    @pytest.mark.usefixtures("project")
     def test_named_file_is_checked_although_another_slide_has_none(
         self, runner: CliRunner
     ) -> None:

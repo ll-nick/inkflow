@@ -15,7 +15,8 @@ from inkflow.layout import (
     resolve_chain,
     resolve_default_zone,
 )
-from inkflow.manifest import Deck, Media, Slide, Video
+from inkflow.loaders import load_style
+from inkflow.manifest import Content, Deck, Media, Slide, Video
 from inkflow.pipeline import resolve_overlay_chains
 from inkflow.provenance import written_at
 from inkflow.references import as_overlays, media_source, reference_text
@@ -63,8 +64,16 @@ def composed_svg_ids(
     return ids
 
 
+def check_style(field: str, css: Content, project_dir: Path) -> list[Issue]:
+    try:
+        _ = load_style(field, css, project_dir)
+    except ValueError as exc:
+        return [("error", str(exc))]
+    return []
+
+
 def _check_files(slide: Slide, project_dir: Path) -> list[Issue]:
-    issues: list[Issue] = []
+    issues = check_style("extra_style", slide.extra_style, project_dir)
     for find in (find_md, find_notes):
         try:
             path = find(slide, project_dir)

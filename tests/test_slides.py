@@ -146,8 +146,9 @@ class TestFindMdAndNotes:
         name = "slides/b.md"
         assert load_md(Slide("a", md=name), tmp_path) == LoadedText(name, None)
         assert name in load_notes(Slide("a", notes=name), tmp_path).text
-        assert load_style(name, tmp_path) == name
-        assert load_style(Path(name), tmp_path) == file.read_text(encoding="utf-8")
+        assert load_style("style", name, tmp_path) == name
+        css = load_style("style", Path(name), tmp_path)
+        assert css == file.read_text(encoding="utf-8")
 
     def test_an_empty_string_ignores_the_files(self, tmp_path: Path) -> None:
         _ = _write(tmp_path / "slides" / "a.md", "text")

@@ -74,8 +74,17 @@ def load_deck_scripts(deck: Deck | None, project_dir: Path | None) -> str:
 # ── Content field loaders ─────────────────────────────────────────────────────
 
 
-def load_style(style: Content, project_dir: Path) -> str:
-    """Resolve a Content style field to a raw CSS string."""
-    if isinstance(style, Path):
-        return (project_dir / style).read_text(encoding="utf-8")
-    return style or ""
+def load_style(field: str, css: Content, project_dir: Path) -> str:
+    """The CSS in ``css``, which is the value of ``field`` in ``deck.py``.
+
+    Raises `ValueError` if it names a file that cannot be read.
+    """
+    if not isinstance(css, Path):
+        return css or ""
+    path = project_dir / css
+    if not path.is_file():
+        raise ValueError(f"{field} file not found: {css.as_posix()}")
+    try:
+        return path.read_text(encoding="utf-8")
+    except (OSError, UnicodeError) as exc:
+        raise ValueError(f"cannot read {field} file {css.as_posix()}: {exc}") from exc

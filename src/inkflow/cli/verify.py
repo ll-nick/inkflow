@@ -14,7 +14,7 @@ from inkflow.manifest import Slide
 from inkflow.provenance import written_at
 from inkflow.slides import find_svg, name_errors
 from inkflow.themes import Theme
-from inkflow.verify import unused_files, verify_slide
+from inkflow.verify import check_style, unused_files, verify_slide
 
 
 @main.command("verify")
@@ -34,7 +34,7 @@ def verify_cmd(
 
     Runs per-slide checks and prints an `ok` / `error` / `warn` line for each,
     labelled with where the slide is written in deck.py.
-    Errors: the SVG, `.md`, notes file, or `Media.src` is missing; a zone id
+    Errors: the SVG, `.md`, notes file, CSS file, or `Media.src` is missing; a zone id
     (from `zones` keys or `::zone::` markers) or an animation element id is absent
     from the composed SVG; two slides have the same name;
     an entry of `EDITS` names a slide that is missing or not unique, unless `EDITS`
@@ -71,6 +71,10 @@ def verify_cmd(
     preview = project.preview_context(deck_obj.effective_mode == ColorMode.DARK)
 
     has_error = has_warn = False
+    style_issues = check_style("style", deck_obj.style, project_dir)
+    if style_issues:
+        has_error = True
+        _print_slide_issues(deck_path.name, style_issues)
     # Checked on the whole deck, because a shared name stops the build even when its
     # slide is hidden or not among FILES.
     for message in name_errors(deck_obj, project_dir).values():

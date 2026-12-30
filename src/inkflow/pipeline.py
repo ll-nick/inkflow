@@ -603,7 +603,7 @@ def process_slide(
     if cue_pairs:
         doc.annotate(cue_pairs)
 
-    slide_style_css = load_style(slide.extra_style, ctx.project_dir)
+    slide_style_css = load_style("extra_style", slide.extra_style, ctx.project_dir)
     combined_css = "\n".join(filter(None, [ctx.deck_style, slide_style_css]))
     if combined_css:
         doc.add_style(combined_css)
@@ -695,7 +695,7 @@ def process_deck(deck: Deck, project_dir: Path, deck_path: Path) -> list[SlideDa
         project_dir=project_dir,
         theme=deck.theme,
         assets=assets,
-        deck_style=load_style(deck.style, project_dir),
+        deck_style=load_style("style", deck.style, project_dir),
         font_size=deck.effective_font_size,
         overlays=deck.effective_overlays,
         mode=deck.effective_mode,

@@ -104,6 +104,12 @@ class TestVerifyFiles:
         issues = verify_slide(slide, tmp_path, None, _preview(tmp_path))
         assert any("notes file not found" in msg for _, msg in issues)
 
+    def test_missing_extra_style_is_error(self, tmp_path: Path) -> None:
+        src = _setup(tmp_path)
+        slide = Slide("x", svg=src, extra_style=Path("missing.css"))
+        issues = verify_slide(slide, tmp_path, None, _preview(tmp_path))
+        assert issues == [("error", "extra_style file not found: missing.css")]
+
 
 class TestVerifyMedia:
     def test_a_path_is_checked_like_a_string(self, tmp_path: Path) -> None:
