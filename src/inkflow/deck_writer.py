@@ -383,21 +383,13 @@ def _is_docstring(statement: ast.stmt) -> bool:
     )
 
 
-def _import_order(name: str) -> tuple[int, str]:
-    """Constants, then classes, then the rest, as ruff's import sorting orders them."""
-    if name.isupper() and len(name) > 1:
-        return (0, name)
-    return (1 if name[0].isupper() else 2, name)
-
-
-def _import_lines(module: str, names: set[str]) -> list[str]:
-    ordered = sorted(names, key=_import_order)
-    flat = f"from {module} import " + ", ".join(ordered)
+def _import_lines(module: str, names: Sequence[str]) -> list[str]:
+    flat = f"from {module} import " + ", ".join(names)
     if len(flat) <= LINE_WIDTH:
         return [flat + "\n"]
     return [
         f"from {module} import (\n",
-        *(f"{INDENT}{name},\n" for name in ordered),
+        *(f"{INDENT}{name},\n" for name in names),
         ")\n",
     ]
 
@@ -510,12 +502,12 @@ def _with_imports(source: str, needed: frozenset[Import], unused: set[str]) -> s
         default=insert_at,
     )
     missing = [item for item in sorted(needed) if item.name not in bound]
-    missing_names = {item.name for item in missing if item.module == "inkflow"}
+    missing_names = [item.name for item in missing if item.module == "inkflow"]
     added = [
         line
         for item in missing
         if item.module != "inkflow"
-        for line in _import_lines(item.module, {item.name})
+        for line in _import_lines(item.module, [item.name])
     ]
     if missing_names and not extendable:
         added = [*_import_lines("inkflow", missing_names), *added]
@@ -525,10 +517,11 @@ def _with_imports(source: str, needed: frozenset[Import], unused: set[str]) -> s
         [*extendable, *path_imports], key=lambda item: item.lineno, reverse=True
     ):
         module = cast("str", statement.module)
-        imported = {alias.name for alias in statement.names}
-        names = imported - (unused if module == "inkflow" else unused & {"Path"})
+        imported = [alias.name for alias in statement.names]
+        dropped = unused if module == "inkflow" else unused & {"Path"}
+        names = [name for name in imported if name not in dropped]
         if extendable and statement is extendable[0]:
-            names |= missing_names
+            names += missing_names
         if names != imported:
             new = "".join(_import_lines(module, names)).rstrip("\n") if names else ""
             lines = _replace_statement(lines, statement, new)
@@ -589,23 +582,6 @@ def _first_line_of(main: ast.FunctionDef) -> int:
     return min(node.lineno for node in (main, *main.decorator_list))
 
 
-def _blank_lines_after_import(tree: ast.Module, lines: list[str], end: int) -> int:
-    """How many blank lines end at ``end``, or 0 if no import stands above them.
-
-    ruff wants one blank line between the imports and ``EDITS``, but two between the
-    imports and a function.
-    """
-    start = end
-    while start and not lines[start - 1].strip():
-        start -= 1
-    follows_import = any(
-        isinstance(statement, (ast.Import, ast.ImportFrom))
-        and statement.end_lineno == start
-        for statement in tree.body
-    )
-    return end - start if follows_import else 0
-
-
 def _with_edits_added(source: str, statement: list[str]) -> str:
     tree = ast.parse(source)
     lines = split_lines(source)
@@ -625,10 +601,7 @@ def _with_edits_added(source: str, statement: list[str]) -> str:
         above -= 1
     insert_at = above or first
     block = [EDITS_COMMENT, *statement, "", ""]
-    kept = insert_at
-    if _blank_lines_after_import(tree, lines, insert_at) == 2:
-        kept -= 1
-    lines[kept:insert_at] = [line + "\n" for line in block]
+    lines[insert_at:insert_at] = [line + "\n" for line in block]
     return "".join(lines)
 
 
@@ -649,10 +622,7 @@ def _with_edits_removed(source: str) -> str:
         end += 1
     if start and without[start - 1].rstrip() == EDITS_COMMENT:
         start -= 1
-    without[start:end] = (
-        ["\n"] if _blank_lines_after_import(tree, without, start) == 1 else []
-    )
-    return "".join(without)
+    return "".join([*without[:start], *without[end:]])
 
 
 @dataclass(frozen=True)

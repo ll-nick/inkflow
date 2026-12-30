@@ -668,6 +668,10 @@ class TestImports:
                 "from inkflow import Deck, Slide, Theme, edits",
             ),
             (
+                "from inkflow import Slide, Deck",
+                "from inkflow import Slide, Deck, edits",
+            ),
+            (
                 "import inkflow\nfrom inkflow.manifest import Deck, Slide",
                 "import inkflow\nfrom inkflow.manifest import Deck, Slide\n"
                 + "from inkflow import edits",
@@ -696,7 +700,7 @@ class TestImports:
 
         edited = _rewrite(module, _EDITS)
 
-        head, _, _ = edited.source.partition("\n\n# Changes")
+        head, _, _ = edited.source.partition("\n\n\n# Changes")
         assert head == after
         if "edits" not in before:
             assert _rewrite(edited, []).source == module.source

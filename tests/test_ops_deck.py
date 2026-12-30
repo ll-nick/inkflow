@@ -34,7 +34,7 @@ def deck_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 def _write(deck_file: Path, *entries: str, code: str = _CODE) -> None:
     listed = "".join(f"    {entry},\n" for entry in entries)
     source = code.replace("Deck, Slide\n", "Deck, Slide, edits\n", 1).replace(
-        "\n\ndef main", f"\nEDITS = [\n{listed}]\n\n\n@edits.apply(EDITS)\ndef main"
+        "\n\ndef main", f"\n\nEDITS = [\n{listed}]\n\n\n@edits.apply(EDITS)\ndef main"
     )
     _ = deck_file.write_text(source, encoding="utf-8")
 
