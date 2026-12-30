@@ -37,6 +37,9 @@ class TestApply:
             (edits.Move("d", after="a"), "adbc"),
             (edits.Move("d", before="a"), "dabc"),
             (edits.Move("a", after="d"), "bcda"),
+            (edits.Add(Slide("x")), "abcdx"),
+            (edits.Add(Slide("x"), before="a"), "xabcd"),
+            (edits.Add(Slide("x"), after="b"), "abxcd"),
         ],
         ids=repr,
     )
@@ -97,6 +100,26 @@ class TestApply:
         assert (_names(deck), deck.title) == (["b"], "Short")
         assert main.__name__ == "main"
 
+    def test_every_deck_gets_its_own_added_slide(self) -> None:
+        @edits.apply([edits.Add(Slide("x"))])
+        def main() -> Deck:
+            return _deck("a")
+
+        main().slides[1].title = "Changed"
+
+        assert main().slides[1].title is None
+
+    def test_an_added_slide_with_two_places_is_refused(self) -> None:
+        with pytest.raises(ValueError, match="before or after another one, not both"):
+            _ = edits.Add(Slide("x"), before="a", after="b")
+
+    def test_later_edits_find_an_added_slide(self) -> None:
+        added = edits.Add(Slide("x"), after="a")
+
+        deck = _apply(_deck(*"abc"), added, edits.Move("x", after="b"))
+
+        assert _names(deck) == ["a", "b", "x", "c"]
+
     def test_a_main_that_returns_nothing_is_refused(self) -> None:
         @edits.apply([])
         def main() -> Deck:
@@ -139,6 +162,7 @@ class TestSkipped:
         [
             (edits.Move("x", after="a"), "'x'"),
             (edits.Move("a", after="x"), "'x'"),
+            (edits.Add(Slide("d"), after="x"), "'x'"),
         ],
         ids=repr,
     )
@@ -161,6 +185,19 @@ class TestSkipped:
             deck = _apply(_deck("a"), edits.Move("x", after="a"), edits.Remove("x"))
 
         assert [skipped.moot for skipped in edits.skipped(deck)] == [True, True]
+        assert entries == []
+
+    @pytest.mark.parametrize(
+        "added",
+        [edits.Add(Slide("x"), after="gone"), edits.Add(Slide("a"))],
+        ids=repr,
+    )
+    def test_an_added_slide_that_is_removed_anyway(self, added: edits.Add) -> None:
+        with collect_logs(logging.WARNING) as entries:
+            deck = _apply(_deck("a"), added, edits.Remove(added.changed_slide))
+
+        assert all(skipped.moot for skipped in edits.skipped(deck))
+        assert edits.skipped(deck)[0].edit is added
         assert entries == []
 
     def test_a_lost_place_does_not_matter_for_a_slide_that_is_removed(self) -> None:
@@ -193,6 +230,17 @@ class TestSkipped:
         assert not skipped.moot
         assert "2 slides are called 'a'" in skipped.message
 
+    def test_a_new_slide_whose_name_is_taken_is_skipped(self) -> None:
+        with collect_logs(logging.WARNING) as entries:
+            deck = _apply(_deck("a", "x"), edits.Add(Slide("x", title="New")))
+
+        assert _names(deck) == ["a", "x"]
+        assert deck.slides[1].title is None
+        (skipped,) = edits.skipped(deck)
+        assert not skipped.moot
+        assert "the deck already has a slide 'x'. Give one" in skipped.message
+        assert [entry.message for entry in entries] == [skipped.message]
+
     def test_slides_that_share_a_name_do_not_affect_others(self) -> None:
         deck = _apply(_deck("a", "b", "a"), edits.Remove("b"))
 
@@ -204,7 +252,7 @@ class TestSkipped:
             outer = _apply(inner, edits.Move("y", after="a"))
 
         assert len(entries) == 2
-        assert [s.edit.slide for s in edits.skipped(outer)] == ["x", "y"]
+        assert [s.edit.changed_slide for s in edits.skipped(outer)] == ["x", "y"]
 
     def test_a_deck_without_edits_skipped_none(self) -> None:
         assert edits.skipped(Deck()) == ()

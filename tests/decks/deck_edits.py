@@ -2,11 +2,12 @@
 
 Its slides come from every place a deck builds them in: written out in the list, a
 helper that returns one slide, a helper that returns several, and a loop. The first
-two can be moved and removed in the code. The others need an entry in ``EDITS``, and
-so does a slide between two starred entries.
+two can be moved, removed and duplicated in the code. The others need an entry in
+``EDITS``, and so does a slide between two starred entries.
 With ``--diff`` the commands show what they would change without writing it:
 
     inkflow slide move staging --after push --diff --deck tests/decks/deck_edits.py
+    inkflow slide duplicate commit --diff --deck tests/decks/deck_edits.py
 """
 
 from enum import StrEnum

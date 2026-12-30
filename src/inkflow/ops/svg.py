@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import shlex
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
@@ -21,7 +22,7 @@ from inkflow.ops.registry import (
     register,
     register_group,
 )
-from inkflow.references import SLIDES_FOLDER, AssetKind, name_problem
+from inkflow.references import SLIDES_FOLDER, AssetKind, name_fault
 from inkflow.svgio import SvgElement, parse_svg, svg_matches_file
 
 __all__ = [
@@ -296,18 +297,36 @@ def colorize(request: SvgColorizeRequest, context: OpContext) -> ChangeSet:
     return _counted(changes, len(paths), "colorized", "no theme colors in")
 
 
-def _deck_line(label: str) -> str:
-    """What makes the deck use the SVG, given its path as `OpContext.label` gives it."""
-    path = Path(label)
-    folder = path.parent.as_posix()
-    name = path.stem if name_problem(path.stem) is None else "<name>"
-    if folder == SLIDES_FOLDER and name == path.stem:
-        return f'Slide("{name}")'
+def _next_step(path: Path, context: OpContext) -> str:
+    """What makes the deck use the new SVG at ``path``."""
+    label = context.label(path)
+    folder = Path(label).parent.as_posix()
+    name = path.stem
     if folder == AssetKind.LAYOUT:
-        return f'Slide("<name>", svg="{path.stem}")'
+        return f'add Slide("<name>", svg="{name}") to deck.py'
     if folder == AssetKind.OVERLAY:
-        return f'overlays=["{path.stem}"]'
-    return f'Slide("{name}", svg=Path("{label}"))'
+        return f'add overlays=["{name}"] to deck.py'
+    slides = context.deck.slides if context.deck is not None else []
+    is_taken = name in {slide.name for slide in slides}
+    if is_taken and folder == SLIDES_FOLDER:
+        return f"the deck has a slide {name!r} already"
+    has_name = name_fault(name) is None and not is_taken
+    options: list[str] = []
+    if folder != SLIDES_FOLDER or not has_name:
+        # Without a slash it would be the name of a layout.
+        options += ["--svg", label if "/" in label else f"./{label}"]
+    deck_path = context.deck_module.path if context.deck_module is not None else None
+    if deck_path is not None and deck_path != Path("deck.py").resolve():
+        is_below = deck_path.is_relative_to(Path.cwd())
+        shown = deck_path.relative_to(Path.cwd()) if is_below else deck_path
+        options += ["--deck", shown.as_posix()]
+    arguments = [
+        shlex.quote(name) if has_name else "<name>",
+        *map(shlex.quote, options),
+    ]
+    if name.startswith("-"):
+        arguments = [*arguments[1:], "--", arguments[0]]
+    return f"`inkflow slide add {' '.join(arguments)}` puts it into the deck"
 
 
 _CANVAS = {"viewBox": "0 0 1920 1080", "width": "1920", "height": "1080"}
@@ -331,7 +350,7 @@ def new(request: SvgNewRequest, context: OpContext) -> ChangeSet:
     With --parent (bare name, 'local:foo', 'theme:foo', 'builtin:foo', or a
     relative path) the slide takes the layout's canvas size and is left as
     `inkflow svg sync` would leave it. Without it, a blank 1920x1080 slide is
-    created. The slide is not added to deck.py.
+    created. `inkflow slide add` then puts it into the deck.
     """
     path = request.file.resolve()
     if path.exists():
@@ -346,5 +365,5 @@ def new(request: SvgNewRequest, context: OpContext) -> ChangeSet:
         root = with_parent(root, path, request.parent, preview)
 
     label = context.label(path)
-    summary = f"new file {label}; add {_deck_line(label)} to deck.py"
+    summary = f"new file {label}; {_next_step(path, context)}"
     return ChangeSet.from_svgs(summary, {path: root})

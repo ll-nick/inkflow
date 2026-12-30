@@ -11,6 +11,7 @@ from click.testing import CliRunner
 
 from inkflow import git_setup, ns
 from inkflow.cli import main
+from inkflow.deck_writer import DeckModule
 from inkflow.enums import ColorMode
 from inkflow.manifest import Deck, Slide
 from inkflow.ops import OpContext, OpError, layout, svg, theme
@@ -211,21 +212,52 @@ class TestNew:
     @pytest.mark.parametrize(
         ("file", "expected"),
         [
-            ("slides/new.svg", 'Slide("new")'),
-            ("layouts/wide.svg", 'Slide("<name>", svg="wide")'),
-            ("overlays/footer.svg", 'overlays=["footer"]'),
-            ("figures/plot.svg", 'Slide("plot", svg=Path("figures/plot.svg"))'),
-            ("slides/part/new.svg", 'Slide("new", svg=Path("slides/part/new.svg"))'),
-            ("plot.svg", 'Slide("plot", svg=Path("plot.svg"))'),
-            ("slides/a.md.svg", 'Slide("<name>", svg=Path("slides/a.md.svg"))'),
+            ("slides/new.svg", "`inkflow slide add new` puts it into the deck"),
+            ("slides/v1.2 a.svg", "`inkflow slide add 'v1.2 a'` puts it"),
+            ("slides/-x.svg", "`inkflow slide add -- -x` puts it"),
+            ("layouts/wide.svg", 'add Slide("<name>", svg="wide") to deck.py'),
+            ("overlays/footer.svg", 'add overlays=["footer"] to deck.py'),
+            ("figures/plot.svg", "`inkflow slide add plot --svg figures/plot.svg`"),
+            ("slides/part/a b.svg", "slide add 'a b' --svg 'slides/part/a b.svg'`"),
+            ("plot.svg", "`inkflow slide add plot --svg ./plot.svg`"),
+            ("a/-x.svg", "`inkflow slide add --svg a/-x.svg -- -x`"),
+            ("slides/a.md.svg", "`inkflow slide add <name> --svg slides/a.md.svg`"),
         ],
     )
-    def test_summary_names_the_deck_line(
+    def test_summary_names_the_next_step(
         self, tmp_path: Path, file: str, expected: str
     ) -> None:
         context = OpContext(Deck(slides=[]), tmp_path)
         changes = svg.new(svg.SvgNewRequest(tmp_path / file), context)
-        assert changes.summary == f"new file {file}; add {expected} to deck.py"
+        assert changes.summary.startswith(f"new file {file}; ")
+        assert expected in changes.summary
+
+    def test_the_next_step_for_a_deck_somewhere_else(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        deck_path = tmp_path / "my talk" / "deck.py"
+        deck_path.parent.mkdir()
+        _ = deck_path.write_text(
+            "from inkflow import Deck, Slide\n\n\ndef main():\n"
+            + '    return Deck(slides=[Slide("used")])\n'
+        )
+        module = DeckModule.load(deck_path)
+        context = OpContext(module.deck, deck_path.parent, module)
+
+        def next_step(file: str) -> str:
+            request = svg.SvgNewRequest(deck_path.parent / file)
+            return svg.new(request, context).summary.split("; ")[1]
+
+        command = "`inkflow slide add new --deck 'my talk/deck.py'`"
+        monkeypatch.chdir(tmp_path)
+        assert next_step("slides/new.svg") == f"{command} puts it into the deck"
+        (tmp_path / "sibling").mkdir()
+        monkeypatch.chdir(tmp_path / "sibling")
+        assert f"--deck '{deck_path.as_posix()}'`" in next_step("slides/new.svg")
+        monkeypatch.chdir(deck_path.parent)
+        assert next_step("slides/new.svg").startswith("`inkflow slide add new` puts")
+        assert next_step("slides/used.svg") == "the deck has a slide 'used' already"
+        assert "slide add <name> --svg a/used.svg`" in next_step("a/used.svg")
 
     def test_parent_works_for_a_slide_that_is_already_in_the_deck(
         self, tmp_path: Path

@@ -5,6 +5,7 @@ code changes."""
 from __future__ import annotations
 
 import ast
+import copy
 import io
 import subprocess
 import sys
@@ -12,10 +13,11 @@ import tokenize
 from collections import Counter
 from collections.abc import Iterator
 from pathlib import Path
+from typing import cast
 
 import pytest
 
-from inkflow import edits
+from inkflow import Slide, animations, edits
 from inkflow.deck_merging import DeckDraft, MergeError
 from inkflow.deck_writer import DeckModule
 from inkflow.edits import Edit
@@ -68,6 +70,40 @@ def _every_edit(names: list[str]) -> Iterator[tuple[Edit, list[str]]]:
                 yield edits.Move(name, before=other), [name, *others]
 
 
+_NEW_SLIDES = [
+    Slide("new", svg="center", title="New"),
+    Slide(
+        "new",
+        svg="content",
+        md="# New\n\nA slide that is too long for one line.",
+        animations=[animations.FadeIn("zone-title"), animations.FadeOut("zone-title")],
+    ),
+]
+
+
+def _every_addition(names: list[str]) -> Iterator[tuple[Edit, list[str]]]:
+    """New slides at every place, and the names the deck should have then."""
+    for slide in _NEW_SLIDES:
+        yield edits.Add(slide), [*names, "new"]
+        for place, name in enumerate(names):
+            if names.count(name) == 1:
+                before = [*names[:place], "new", *names[place:]]
+                after = [*names[: place + 1], "new", *names[place + 1 :]]
+                yield edits.Add(slide, before=name), before
+                yield edits.Add(slide, after=name), after
+
+
+def _copied(slide: Slide) -> Slide:
+    """A copy with files of its own, as `inkflow slide duplicate` makes it."""
+    result = copy.copy(slide)
+    result.name = f"{slide.name}-2"
+    for field in ("svg", "md", "notes"):
+        file = cast("object", getattr(slide, field))
+        if isinstance(file, Path):
+            setattr(result, field, file.with_name(f"{result.name}{file.suffix}"))
+    return result
+
+
 def _assert_ruff_clean(sources: list[str], directory: Path) -> None:
     directory.mkdir()
     for number, source in enumerate(sources):
@@ -82,18 +118,19 @@ def _assert_ruff_clean(sources: list[str], directory: Path) -> None:
         assert result.returncode == 0, result.stdout[:3000]
 
 
-def _assert_no_damage(path: Path, tmp_path: Path) -> dict[Edit, str]:
+def _assert_no_damage(path: Path, tmp_path: Path) -> dict[str, str]:
     """Merge every edit of the deck at ``path`` on its own and check what it did to
     the code. Returns the edits that did not merge, with the reason."""
     module = DeckModule.load(path)
     comments, code_lines = _comments(module.source), _code_lines(module.source)
-    refused: dict[Edit, str] = {}
+    refused: dict[str, str] = {}
     merged: list[str] = []
-    for edit, expected in _every_edit(_names(module.deck)):
+    names = _names(module.deck)
+    for edit, expected in [*_every_edit(names), *_every_addition(names)]:
         try:
             draft = DeckDraft(module, module.edits).merged(edit)
         except MergeError as exc:
-            refused[edit] = str(exc)
+            refused[repr(edit)] = str(exc)
             continue
         source = draft.module.source
         merged.append(source)
@@ -102,6 +139,8 @@ def _assert_no_damage(path: Path, tmp_path: Path) -> dict[Edit, str]:
         assert _comments(source) + Counter(draft.removed_comments) == comments, edit
         if isinstance(edit, edits.Move):
             assert _code_lines(source) == code_lines, edit
+        elif isinstance(edit, edits.Add):
+            assert _code_lines(source) > code_lines, edit
         else:
             assert _code_lines(source) < code_lines, edit
     _assert_ruff_clean(merged, tmp_path / "merged")
@@ -136,13 +175,40 @@ def test_every_edit_of_every_deck(name: str, tmp_path: Path) -> None:
     staying = _STAY.get(name, set())
     names = _names(DeckModule.load(_DECKS[name]).deck)
     expected = {
-        edit
-        for edit, _ in _every_edit(names)
+        repr(edit)
+        for edit, _ in [*_every_edit(names), *_every_addition(names)]
         if not staying.isdisjoint(edit.slides_needed)
+        and (len(names) > 1 or isinstance(edit, edits.Remove))
     }
     reasons = {edit: reason for edit, reason in refused.items() if edit not in expected}
     assert not reasons, "add slides that have no entry of their own to _STAY"
     assert refused.keys() == expected
+
+
+# How many slides of a deck are not written as `Slide(...)` that can be repeated.
+_WRITTEN_OUT = {"deck_edits": 2, "edit_button": 1, "overlays": 5, "video": 10}
+
+
+@pytest.mark.parametrize("name", _DECKS)
+def test_a_copy_of_every_slide(name: str, tmp_path: Path) -> None:
+    module = DeckModule.load(_DECKS[name])
+    comments, code_lines = _comments(module.source), _code_lines(module.source)
+    names = _names(module.deck)
+    merged: list[str] = []
+    written_out = 0
+    for slide in module.deck.slides:
+        original = slide.name
+        if original in _STAY.get(name, set()) or names.count(original) > 1:
+            continue
+        edit = edits.Add(_copied(slide), after=original)
+        draft = DeckDraft(module, module.edits).merged(edit, copy_of=original)
+        merged.append(draft.module.source)
+        written_out += draft.copy_problem is not None
+        assert draft.module.edits == ()
+        assert _comments(draft.module.source) >= comments
+        assert _code_lines(draft.module.source) > code_lines
+    assert written_out == _WRITTEN_OUT.get(name, 0)
+    _assert_ruff_clean(merged, tmp_path / "merged")
 
 
 def test_the_starter_deck(tmp_path: Path) -> None:

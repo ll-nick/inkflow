@@ -3,6 +3,7 @@ paths:
   - "src/inkflow/ops/**"
   - "src/inkflow/cli/**"
   - "src/inkflow/completions/**"
+  - "src/inkflow/code_layout.py"
   - "src/inkflow/deck_writer.py"
   - "src/inkflow/deck_merging.py"
   - "src/inkflow/outline.py"
@@ -45,14 +46,16 @@ Any other edit goes into the `EDITS` list,
 which `@edits.apply(EDITS)` applies to whatever `main()` returns.
 That works however the slides are built, as long as `deck.py` has a top-level `def main()`.
 
-- An op's request has an `edits()` method that returns the edits it stands for,
-  and `ops/deck_edits.py` does the rest for every op.
+- An op turns its request into edits,
+  and `plan_edits` in `ops/deck_edits.py` does the rest for every op.
   All deck logic belongs in `Edit.apply`, because it runs again on every load.
 - Inkflow owns the `EDITS` statement, the comment above it and the decorator.
   It finds them with `ast`, but reads the list from the loaded module, never from the text.
 - An edit finds its slide by its name.
   One that several slides have is skipped, never applied to the first of them:
   removing that one would hide the duplicate from the check of the names.
+- A new slide needs a name of its own.
+  If the code gets a slide with the same name later, the `Add` is skipped, never shown twice.
 - The decorator records skipped edits on the deck. `edits.skipped(deck)` is how `verify` learns of them.
   Edits of a slide that the list removes anyway are moot, and the next write drops them.
 - The written source is run to check that `main` applies exactly the new list.
@@ -62,6 +65,17 @@ That works however the slides are built, as long as `deck.py` has a top-level `d
   and refuses anything it does not recognize with a `MergeError`.
   Never follow variables or ask what else uses the code: that cannot be made complete.
 - An entry without a star is exactly one slide, so it moves as text, whatever its code does.
+- A new entry is written with `value_code`.
+  A duplicate repeats the text of the original if that is a `Slide(...)` call,
+  so that shared constants stay shared.
+  It is written out if the text cannot be changed safely or would need a new layout,
+  and the output has to say so.
+- A duplicate gets copies of all files that belong to the slide.
+  Whether a file does is decided by the syntax: a layout stays shared, a `Path` is copied.
+  Files outside the project are never created or changed.
+  If the name of a copy is taken, refuse. Never look for another file name.
+- Files that an op creates come before `deck.py` in the `ChangeSet`,
+  so that a running server finds them when the deck names them.
 - The changed source is run, `main()` included.
   It is refused unless the deck is right with and without `EDITS`, and no pending edit is skipped.
   That covers only this run of this deck.

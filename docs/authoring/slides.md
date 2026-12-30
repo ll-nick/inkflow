@@ -261,12 +261,14 @@ Useful for backup slides and for cutting a section down to time.
 [`inkflow verify`](inkscape.md#checking-a-deck-verify) skips hidden slides
 unless you pass `--all`, except when it checks names or `EDITS`.
 
-## Moving and removing slides with commands
+## Changing the slide list with commands
 
 You can always edit the slide list in `deck.py` by hand.
-Two commands do it for you, which is handy in scripts and for tools built on Inkflow:
+These commands do it for you, which is handy in scripts and for tools built on Inkflow:
 
 ```bash
+inkflow slide add summary --svg content --after intro
+inkflow slide duplicate summary
 inkflow slide move summary --after intro
 inkflow slide remove backup-numbers
 ```
@@ -276,8 +278,66 @@ inkflow slide remove backup-numbers
 Add `--diff` to see the change without writing it.
 The commands run the changed `deck.py` to check the result, also with `--diff`.
 
+### Adding a slide
+
+`slide add` takes the name of the new slide, which no other slide may have.
+Its [files are found by the name](#names-and-files) as usual,
+so `inkflow slide add diagram` is all that `slides/diagram.svg` needs.
+
+`--svg`, `--md`, `--notes` and `--title` set the fields of the same name:
+
+```bash
+inkflow slide add summary --svg content
+inkflow slide add results --svg figures/plot.svg --md text/results.md
+```
+
+`--svg` takes the name of a layout or a path.
+A path needs a slash there, so a file next to `deck.py` is `./plot.svg`.
+`--md` and `--notes` always take a path.
+All paths start at the folder of `deck.py`.
+
+Without `--before` or `--after`, the slide goes to the end of the deck.
+
+The command creates no files, so they have to exist already.
+For a new drawing, create the SVG first:
+
+```bash
+inkflow svg new slides/diagram.svg --parent content
+inkflow slide add diagram
+```
+
+### Duplicating a slide
+
+`slide duplicate` makes a slide that you can change without touching the original.
+It copies the slide's SVG, Markdown and notes files.
+Each copy lies next to its original and is called like the new slide,
+for example `slides/summary-2.md` for `slides/summary.md`.
+`--name` sets another name than the next free number.
+Scripts should pass it, so that they know what the new slide is called.
+The copy goes right behind the original, unless you pass `--before` or `--after`.
+
+Layouts, media and CSS files stay shared.
+A layout is what `svg` gives by name or as a `Layout`.
+A `Path` counts as the slide's own drawing and is copied,
+even `svg=Path("layouts/wide.svg")`, so write `svg="wide"` for a layout.
+
+Files outside the project stay shared too, and the output names them.
+No file is ever overwritten: if one with the name of a copy exists already, the command stops.
+It also stops if two copies would get the same name,
+as with a Markdown and a notes file in the same folder.
+
+If your `deck.py` makes a slide for every file it finds in `slides/`,
+a copied file already becomes a slide there, and the new entry is one too many.
+In `EDITS` it is skipped with a warning.
+In the slide list it gives the deck two slides with the same name,
+which is an error until you delete the entry.
+
+### Removing a slide
+
 `slide remove` only takes a slide out of the deck.
 Its SVG, Markdown and notes files stay on disk.
+
+### What changes in `deck.py`
 
 The only condition is that `deck.py` defines `main()` itself, with `def main()` at the top level.
 
@@ -285,6 +345,10 @@ If the slides are written out in `Deck(slides=[...])`,
 one per line or all on one line,
 the commands change that list.
 An entry is moved as it is, so it can also be a call of your own helper or contain computed values.
+A duplicate repeats the code of a `Slide(...)` with the new name and paths in it.
+If a helper makes the slide, the name or a path in it is not a plain string,
+or a line gets too long with the new name,
+the duplicate is written out with the values it has at that moment, and the output says so.
 If another version of the talk uses the same list, it changes too,
 as it does when you edit the list by hand.
 Comments right above a slide belong to it: they move with the slide and are removed with it.
@@ -298,7 +362,7 @@ They then keep a list of edits above `main()`, which is applied to the deck that
 ```python
 # Changes made with Inkflow on top of main(). Inkflow rewrites this list.
 EDITS = [
-    edits.Move("summary", after="intro"),
+    edits.Add(Slide("summary", svg="content"), after="intro"),
     edits.Remove("backup-numbers"),
 ]
 
@@ -315,7 +379,7 @@ Comments inside the list are lost when Inkflow writes it the next time.
 The [edits reference](../reference/edits.md) describes each edit.
 
 If you later take a slide out of the code that an entry still names,
-or give a second slide the same name,
+or give another slide the name of one that an entry changes or adds,
 the entry is skipped with a warning, and `inkflow verify` reports it as an error.
 
 The exception is a slide that the list removes:

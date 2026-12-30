@@ -10,7 +10,7 @@ from __future__ import annotations
 import os
 from collections.abc import Sequence
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 from inkflow.layout import discover_layouts, find_named, resolve_reference
 from inkflow.loaders import LoadedText
@@ -25,7 +25,9 @@ if TYPE_CHECKING:
 __all__ = [
     "NOTES_FOLDER",
     "SLIDES_FOLDER",
+    "FileField",
     "SlideFileError",
+    "file_by_name",
     "find_md",
     "find_notes",
     "find_svg",
@@ -36,6 +38,9 @@ __all__ = [
 ]
 
 NOTES_FOLDER = "notes"
+
+FileField = Literal["svg", "md", "notes"]
+"""The fields of a slide that a file can fill."""
 
 
 class SlideFileError(ValueError):
@@ -71,6 +76,13 @@ def _places(slides: Sequence[Slide], project_dir: Path) -> str:
 # ── Files ─────────────────────────────────────────────────────────────────────
 
 
+def file_by_name(field: FileField, name: str, project_dir: Path) -> Path:
+    """The file that the slide called ``name`` uses if ``field`` is not set."""
+    folder = NOTES_FOLDER if field == "notes" else SLIDES_FOLDER
+    extension = "svg" if field == "svg" else "md"
+    return project_dir / folder / f"{name}.{extension}"
+
+
 def uses_layout(slide: Slide) -> bool:
     """Whether the slide is built on a layout instead of a drawing of its own."""
     return slide.svg is not None and isinstance(as_layout(slide.svg), Layout)
@@ -79,7 +91,7 @@ def uses_layout(slide: Slide) -> bool:
 def find_svg(slide: Slide, project_dir: Path, theme: Theme | None = None) -> Path:
     """The SVG the slide is built on. Raises `ValueError` if there is none."""
     if slide.svg is None:
-        path = project_dir / SLIDES_FOLDER / f"{slide.name}.svg"
+        path = file_by_name("svg", slide.name, project_dir)
         if not path.is_file():
             hint = _layout_hint(slide, project_dir, theme)
             raise SlideFileError(f"{SLIDES_FOLDER}/{path.name} not found{hint}")
@@ -137,7 +149,7 @@ def find_md(slide: Slide, project_dir: Path) -> Path | None:
 
     Raises `SlideFileError` if ``md`` names a file that does not exist.
     """
-    return _find_text("md", slide.md, slide.name, SLIDES_FOLDER, project_dir)
+    return _find_text("md", slide.md, slide.name, project_dir)
 
 
 def find_notes(slide: Slide, project_dir: Path) -> Path | None:
@@ -145,22 +157,22 @@ def find_notes(slide: Slide, project_dir: Path) -> Path | None:
 
     Raises `SlideFileError` if ``notes`` names a file that does not exist.
     """
-    return _find_text("notes", slide.notes, slide.name, NOTES_FOLDER, project_dir)
+    return _find_text("notes", slide.notes, slide.name, project_dir)
 
 
 def _find_text(
-    field: str, written: Content, name: str, folder: str, project_dir: Path
+    field: FileField, written: Content, name: str, project_dir: Path
 ) -> Path | None:
     if isinstance(written, str):
         return None
+    by_name = file_by_name(field, name, project_dir)
     if written is None:
-        path = project_dir / folder / f"{name}.md"
-        return path if path.is_file() else None
+        return by_name if by_name.is_file() else None
     path = Path(os.path.normpath(project_dir / written))
     if path.is_file():
         return path
     with_extension = f"{written.as_posix().removesuffix('.md')}.md"
-    for candidate in (with_extension, f"{folder}/{with_extension}"):
+    for candidate in (with_extension, f"{by_name.parent.name}/{with_extension}"):
         if (project_dir / candidate).is_file():
             hint = f'. Write {field}=Path("{candidate}")'
             break

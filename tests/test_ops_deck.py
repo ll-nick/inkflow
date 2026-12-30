@@ -209,3 +209,47 @@ def test_an_edit_that_is_skipped_does_not_change_the_code(deck_file: Path) -> No
     assert "0 of 2 edits merged" in output
     assert 'edits.Move("a", after="c") stays: the deck has no slide \'c\'' in output
     assert deck_file.read_text(encoding="utf-8") == before
+
+
+def test_an_added_slide_that_stays_is_named_briefly(deck_file: Path) -> None:
+    _write(deck_file, 'edits.Add(Slide("new", title="New"), after="x")')
+
+    output = _merge()
+
+    assert "0 of 1 edit merged into the code" in output
+    assert "edits.Add of slide 'new' stays: slide 'x' comes from a starred" in output
+
+
+@pytest.mark.parametrize(
+    ("pending", "args"),
+    [
+        # The skipped entry stays.
+        ('edits.Add(Slide("a", title="Another"))', ("move", "c", "--before", "b")),
+        # It goes, but is no new slide.
+        ('edits.Move("c", after="gone")', ("remove", "c")),
+        # It has a message of its own.
+        (
+            'edits.Add(Slide("z"), after="gone"),\n    edits.Remove("z")',
+            ("move", "c", "--before", "b"),
+        ),
+    ],
+)
+def test_no_other_edit_is_called_a_skipped_add(
+    pending: str, args: tuple[str, ...], deck_file: Path
+) -> None:
+    _write(deck_file, pending)
+
+    result = CliRunner().invoke(main, ["slide", *args])
+
+    assert result.exit_code == 0, result.output
+    assert "skipped edits.Add" not in " ".join(result.output.split())
+
+
+def test_removing_a_slide_names_the_skipped_add_that_goes_too(deck_file: Path) -> None:
+    _write(deck_file, 'edits.Add(Slide("a", title="Another"))')
+
+    result = CliRunner().invoke(main, ["slide", "remove", "a"])
+
+    output = " ".join(result.output.split())
+    assert "slide a removed, and with it the skipped edits.Add of slide 'a'" in output
+    assert "edits.Add" not in deck_file.read_text(encoding="utf-8")

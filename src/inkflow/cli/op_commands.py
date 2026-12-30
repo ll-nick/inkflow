@@ -264,7 +264,7 @@ def _write_command(op: RegisteredOp) -> click.Command:
                 raise TypeError(f"write op {op.name!r} returned {changes!r}")
             if not dry_run:
                 changes.apply()
-        except OpError as exc:
+        except (OpError, OSError) as exc:
             raise click.ClickException(str(exc)) from exc
         if as_json:
             result = OpResult.of(

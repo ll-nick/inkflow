@@ -218,7 +218,7 @@ class TestAdd:
             main, ["svg", "new", "slides/new.svg", "--parent", "builtin:base"]
         )
         assert result.exit_code == 0
-        assert 'Slide("new")' in result.output
+        assert "`inkflow slide add new`" in result.output
         svg = Path("slides/new.svg").read_text(encoding="utf-8")
         assert 'inkflow:parent="builtin:base"' in svg
 
