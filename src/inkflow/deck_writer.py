@@ -42,6 +42,7 @@ from inkflow.code_layout import (
     lay_out,
     on_one_line,
 )
+from inkflow.deck_imports import prepare_imports
 from inkflow.edits import Edit, applied_by, unedited
 from inkflow.enums import Easing, Trigger
 from inkflow.logging import logger
@@ -684,6 +685,7 @@ class DeckModule:
     @classmethod
     def load(cls, path: Path) -> DeckModule:
         content = path.read_bytes()
+        prepare_imports(path.absolute().parent)
         module = _execute(content, path)
         return cls(path, content, module, _call_main(module, path))
 

@@ -5,6 +5,7 @@ paths:
   - "src/inkflow/completions/**"
   - "src/inkflow/code_layout.py"
   - "src/inkflow/deck_writer.py"
+  - "src/inkflow/deck_imports.py"
   - "src/inkflow/deck_merging.py"
   - "src/inkflow/outline.py"
   - "src/inkflow/label2id.py"
@@ -85,6 +86,12 @@ That works however the slides are built, as long as `deck.py` has a top-level `d
   Hash `DeckModule.content`, never the source.
 - `DeckModule.load` is the only code that runs `deck.py`, for the server and every command.
   An op takes the loaded module from `OpContext.deck_module` instead of loading it again.
+- Imports in `deck.py` work as in any Python script, without rules of their own.
+  `DeckModule.load` therefore loads the modules next to `deck.py` anew, as a new process would.
+  It finds them by name only, which keeps it simple:
+  a folder named like an installed package makes that package load again too, and some cannot.
+  For the same reason a deleted or renamed module stays importable until the process ends.
+  Trial runs use the modules that are already loaded.
 
 `outline.py` reports values as written, with `None` for inherited or found by the slide's name,
 except that `md` and `notes` give the file that is used,

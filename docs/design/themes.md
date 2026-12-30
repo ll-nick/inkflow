@@ -4,7 +4,8 @@ A theme is a **Python class**.
 You subclass `Theme`, give it a typed color `Palette` (and optional `Typography`),
 and pass an instance to your deck.
 Because a theme is an ordinary class,
-it can live in your `deck.py`, in a local module, or in an installed package —
+it can live in your `deck.py`, in a [module next to it](../concepts.md#splitting-a-deck-into-modules),
+or in an installed package —
 so themes are importable and shareable, no matter how they were installed.
 
 ## Using a theme
