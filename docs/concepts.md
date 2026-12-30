@@ -49,6 +49,40 @@ with two animated elements: `headline` and `subtitle`.
     A `deck.py` is a Python program that Inkflow imports and runs. Serving,
     building, or exporting a deck executes it. Only run decks you trust.
 
+### Splitting a deck into modules
+
+`deck.py` can import the modules and packages next to it, like any Python script.
+Helpers, themes and custom animations can move to files of their own:
+
+```python
+# helpers.py, next to deck.py
+from pathlib import Path
+
+from inkflow import Slide
+
+
+def figure(name: str) -> Slide:
+    return Slide(name, svg=Path(f"figures/{name}.svg"))
+```
+
+```python
+# deck.py
+from helpers import figure
+from inkflow import Deck
+
+
+def main() -> Deck:
+    return Deck(slides=[figure("setup"), figure("results")])
+```
+
+`inkflow serve` reloads the deck when one of these files changes.
+Paths in a `Slide` stay relative to `deck.py`, wherever the slide is made.
+
+Do not give a file or folder next to `deck.py` the name of a standard or installed module,
+such as `calendar.py` or `numpy/`.
+`deck.py` or a package it uses can then get the wrong one,
+or `inkflow serve` can fail to reload the deck.
+
 ## Slides and steps
 
 A **slide** maps to one SVG file.
