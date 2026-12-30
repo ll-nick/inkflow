@@ -14,6 +14,7 @@ holds that rule, and ``PreviewRule`` names which branch fired so the command can
 
 from __future__ import annotations
 
+import contextlib
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
@@ -27,6 +28,7 @@ from inkflow.layout import (
     chain_layers,
     resolve_chain,
     resolve_parent_path,
+    resolve_reference,
 )
 from inkflow.logging import logger
 from inkflow.manifest import Deck, Slide
@@ -53,6 +55,10 @@ def build_preview_css(
     css = loaders.load_deck_styles(deck_obj, project_dir)
     tokens = colors.extract_tokens(css, dark_mode)
     return colors.build_preview_style(tokens)
+
+
+class PreviewOverlaysError(ValueError):
+    """``inkflow:preview-overlays`` in a file names an overlay that cannot be used."""
 
 
 class PreviewRule(StrEnum):
@@ -128,6 +134,8 @@ def overlay_files(
     reference half covers overlays parked outside the convention by a relative path.
     Without both, an overlay file would be previewed with the deck's own chrome
     stamped on top of the chrome being drawn.
+
+    What is missing is left out, for the same reason as in `slides_by_file`.
     """
     files: set[Path] = set()
     if project_dir is not None:
@@ -135,12 +143,20 @@ def overlay_files(
     if deck_obj is None or project_dir is None:
         return frozenset(files)
 
+    for overlay in _declared_overlays(deck_obj):
+        with contextlib.suppress(ValueError):
+            path = resolve_reference(overlay, project_dir, project_dir, theme)
+            files.add(path.resolve())
+            ancestors = resolve_chain(path, project_dir, theme, AssetKind.OVERLAY)
+            files.update(ancestor.resolve() for ancestor in ancestors)
+    return frozenset(files)
+
+
+def _declared_overlays(deck_obj: Deck) -> list[Overlay]:
     declared = [*deck_obj.effective_overlays]
     for slide in deck_obj.slides:
         declared += as_overlays(slide.overlays or [])
-    for chain in resolve_overlay_chains(declared, project_dir, theme):
-        files.update(p.resolve() for p in chain)
-    return frozenset(files)
+    return declared
 
 
 def project_files(deck_obj: Deck, project_dir: Path, theme: Theme | None) -> list[Path]:
@@ -151,8 +167,10 @@ def project_files(deck_obj: Deck, project_dir: Path, theme: Theme | None) -> lis
     Built-in and theme layouts, and anything referenced by a path outside the
     project, are left out: they are not the project's to rewrite unless named.
 
-    Raises if a slide's files are missing, so that a sweep never passes for complete.
+    Raises if a file of a slide or an overlay is missing, so that a sweep never passes
+    for complete.
     """
+    _ = resolve_overlay_chains(_declared_overlays(deck_obj), project_dir, theme)
     slide_files = [
         path.resolve()
         for slide in deck_obj.slides
@@ -251,8 +269,13 @@ def resolve_overlay_preview(
     """
     declared = _attribute_overlays(root if root is not None else parse_svg_file(path))
     if declared is not None:
-        overlays = [from_attribute(text, Overlay) for text in declared]
-        layers = _overlay_layers(overlays, path.parent, ctx, declared)
+        try:
+            overlays = [from_attribute(text, Overlay) for text in declared]
+            layers = _overlay_layers(overlays, path.parent, ctx, declared)
+        except ValueError as exc:
+            raise PreviewOverlaysError(
+                f"{PreviewRule.ATTRIBUTE} in {path.name}: {exc}"
+            ) from exc
         return layers, PreviewRule.ATTRIBUTE
     if ctx.deck is None or ctx.project_dir is None:
         return [], PreviewRule.NO_DECK

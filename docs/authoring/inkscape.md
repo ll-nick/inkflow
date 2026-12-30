@@ -190,7 +190,7 @@ inkflow verify --strict   # exit 1 on warnings too
 ```
 
 **Errors** are things that will not render:
-a missing SVG, `.md`, notes file, CSS file or media file,
+a missing SVG, `.md`, notes file, CSS file, overlay or media file,
 a zone id or animation element id that is not in the composed slide,
 two slides with the same name,
 an entry of [`EDITS`](slides.md#changing-the-slide-list-with-commands) whose slide is missing or does not have a name of its own (unless the list removes that slide anyway),
@@ -203,10 +203,12 @@ stops every command with a message that names the line.
 animation steps that are not contiguous from 1,
 a zone id declared twice after composition,
 a layout that gets no content,
+a missing overlay in `Deck(overlays=...)`, even if no slide shows it,
+an `inkflow:preview-overlays` attribute that names a missing overlay,
 or layout layers that are stale and need `inkflow svg sync`.
 
 Hidden slides (`visible=False`) are skipped unless you pass `--all`.
-Names and `EDITS` are always checked across the whole deck.
+Names, `EDITS`, and the CSS file and overlays of the deck itself are always checked.
 
 The last lines list the files in `slides/` and `notes/` that no slide uses,
 which is where a typo in a file name shows.
