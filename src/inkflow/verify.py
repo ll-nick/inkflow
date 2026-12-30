@@ -15,7 +15,8 @@ from inkflow.layout import (
     resolve_chain,
     resolve_default_zone,
 )
-from inkflow.manifest import Deck, Media, Slide, Video
+from inkflow.loaders import load_style
+from inkflow.manifest import Content, Deck, Media, Slide, Video
 from inkflow.pipeline import resolve_overlay_chains
 from inkflow.provenance import written_at
 from inkflow.references import as_overlays, media_source, reference_text
@@ -36,7 +37,12 @@ from inkflow.svg import (
     is_full_canvas_fill,
 )
 from inkflow.svgio import SvgElement
-from inkflow.sync import PreviewContext, plan_preview, slide_overlays
+from inkflow.sync import (
+    PreviewContext,
+    PreviewOverlaysError,
+    plan_preview,
+    slide_overlays,
+)
 from inkflow.zones import build_slide_content, parse_markdown_zones
 
 if TYPE_CHECKING:
@@ -63,8 +69,25 @@ def composed_svg_ids(
     return ids
 
 
+def check_style(field: str, css: Content, project_dir: Path) -> list[Issue]:
+    try:
+        _ = load_style(field, css, project_dir)
+    except ValueError as exc:
+        return [("error", str(exc))]
+    return []
+
+
+def check_deck_overlays(deck: Deck, project_dir: Path) -> list[Issue]:
+    """Only warnings, because the slides that show a missing overlay report an error."""
+    try:
+        _ = resolve_overlay_chains(deck.effective_overlays, project_dir, deck.theme)
+    except ValueError as exc:
+        return [("warn", f"overlays of the deck: {exc}")]
+    return []
+
+
 def _check_files(slide: Slide, project_dir: Path) -> list[Issue]:
-    issues: list[Issue] = []
+    issues = check_style("extra_style", slide.extra_style, project_dir)
     for find in (find_md, find_notes):
         try:
             path = find(slide, project_dir)
@@ -212,7 +235,15 @@ def _check_sync(src: Path, preview: PreviewContext) -> list[Issue]:
     # those, so reporting them as stale would be advice no one can follow.
     if preview.project_dir is None or not src.is_relative_to(preview.project_dir):
         return []
-    if not are_preview_layers_current(src, plan_preview(src, preview).layers):
+    try:
+        plan = plan_preview(src, preview)
+    except PreviewOverlaysError as exc:
+        return [("warn", str(exc))]
+    except ValueError:
+        # This slide's own overlays are fine, so the problem is one of the deck or of
+        # another slide with this file, and is reported there.
+        return []
+    if not are_preview_layers_current(src, plan.layers):
         return [("warn", "preview layers stale — run inkflow svg sync")]
     return []
 

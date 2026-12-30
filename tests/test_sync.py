@@ -139,6 +139,23 @@ class TestOverlayRules:
         _, rule = sync.resolve_overlay_preview(chrome, _ctx(tmp_path, deck))
         assert rule is PreviewRule.OVERLAY_FILE
 
+    def test_a_missing_overlay_does_not_hide_the_others(self, tmp_path: Path) -> None:
+        _project(tmp_path)
+        parked = _svg(tmp_path / "chrome.svg", attrs='inkflow:parent="gone"')
+        slides = [Slide("01", overlays=["gone"]), Slide("02", overlays=[parked])]
+        assert parked.resolve() in _ctx(tmp_path, Deck(slides)).overlay_files
+
+    def test_the_parents_of_an_overlay_are_overlays(self, tmp_path: Path) -> None:
+        _project(tmp_path)
+        _svg(tmp_path / "layouts" / "logo.svg")
+        root = _svg(tmp_path / "chrome" / "root.svg", attrs='inkflow:parent="logo"')
+        child = _svg(
+            tmp_path / "chrome" / "child.svg", attrs='inkflow:parent="./root.svg"'
+        )
+        ctx = _ctx(tmp_path, Deck([Slide("01", overlays=[child])]))
+        assert {root.resolve(), child.resolve()} <= ctx.overlay_files
+        assert (tmp_path / "layouts" / "logo.svg").resolve() not in ctx.overlay_files
+
     def test_no_deck_uses_the_attribute_only(self, tmp_path: Path) -> None:
         _project(tmp_path)
         bare = _svg(tmp_path / "slides" / "03.svg")

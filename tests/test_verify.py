@@ -5,6 +5,8 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import cast
 
+import pytest
+
 from inkflow.animations import FadeIn, Frame, PlayVideo
 from inkflow.manifest import Deck, Image, Slide, Video
 from inkflow.ops import OpContext, svg
@@ -103,6 +105,12 @@ class TestVerifyFiles:
         slide = Slide("x", svg=src, notes=Path("notes/missing.md"))
         issues = verify_slide(slide, tmp_path, None, _preview(tmp_path))
         assert any("notes file not found" in msg for _, msg in issues)
+
+    def test_missing_extra_style_is_error(self, tmp_path: Path) -> None:
+        src = _setup(tmp_path)
+        slide = Slide("x", svg=src, extra_style=Path("missing.css"))
+        issues = verify_slide(slide, tmp_path, None, _preview(tmp_path))
+        assert issues == [("error", "extra_style file not found: missing.css")]
 
 
 class TestVerifyMedia:
@@ -432,6 +440,25 @@ class TestVerifySyncCheck:
         assert not any(
             "stale" in msg for _, msg in verify_slide(slide, tmp_path, None, preview)
         )
+
+    @pytest.mark.parametrize("parent", [None, "gone", "./gone.svg"])
+    def test_a_missing_preview_overlay_is_a_warning(
+        self, tmp_path: Path, parent: str | None
+    ) -> None:
+        src = _setup(tmp_path)
+        if parent is not None:
+            (tmp_path / "overlays").mkdir()
+            overlay = _OVERLAY_SVG.replace(
+                "<svg", f'<svg xmlns:inkflow="urn:inkflow" inkflow:parent="{parent}"'
+            )
+            (tmp_path / "overlays" / "foot.svg").write_text(overlay, encoding="utf-8")
+        attribute = 'viewBox="0 0 1920 1080" inkflow:preview-overlays="foot"'
+        content = _SLIDE_SVG.replace('viewBox="0 0 1920 1080"', attribute)
+        src.write_text(content, encoding="utf-8")
+        issues = verify_slide(Slide("01-title"), tmp_path, None, _preview(tmp_path))
+        [(level, message)] = issues
+        assert level == "warn"
+        assert "inkflow:preview-overlays in 01-title.svg: " in message
 
     def test_layout_outside_the_project_is_never_stale(self, tmp_path: Path) -> None:
         # A built-in layout can never carry a project's chrome, and nothing may

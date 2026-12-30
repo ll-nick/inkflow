@@ -54,13 +54,15 @@ def parse_svg(text: str | bytes) -> SvgElement:
 def parse_svg_file(path: Path) -> SvgElement:
     """Parse an SVG file into its root element with the hardened parser.
 
-    A malformed file raises ``ValueError`` naming the path, so callers surface a clean
-    message instead of a bare ``XMLSyntaxError`` traceback.
+    A malformed or unreadable file raises ``ValueError`` naming the path, so callers
+    surface a clean message instead of a traceback from lxml.
     """
     try:
         return etree.parse(os.fspath(path), svg_parser()).getroot()
     except etree.XMLSyntaxError as exc:
         raise ValueError(f"invalid SVG {path}: {exc}") from exc
+    except OSError as exc:
+        raise ValueError(f"cannot read SVG {path}: {exc}") from exc
 
 
 def serialize_svg(root: SvgElement) -> str:

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 import textwrap
 from importlib.resources import files
 from pathlib import Path
@@ -491,6 +492,115 @@ class TestVerify:
         assert result.exit_code == 1
         assert "layout 'no-layout' not found" in result.output
         assert "no-file.svg" in result.output
+
+    @pytest.mark.usefixtures("project")
+    @pytest.mark.parametrize("command", ["verify", "verify slides/01.svg", "build"])
+    @pytest.mark.parametrize(
+        ("css", "message"),
+        [
+            ("missing.css", " {field} file not found: missing.css"),
+            ("slides", " {field} file not found: slides"),
+            ("latin.css", "cannot read {field} file latin.css"),
+        ],
+    )
+    @pytest.mark.parametrize(
+        ("field", "deck"),
+        [
+            ("style", "Deck([Slide('01')], style={css})"),
+            ("extra_style", "Deck([Slide('01', extra_style={css})])"),
+        ],
+    )
+    def test_an_unreadable_css_file_is_an_error(
+        self,
+        runner: CliRunner,
+        command: str,
+        css: str,
+        message: str,
+        field: str,
+        deck: str,
+    ) -> None:
+        Path("latin.css").write_bytes("/* ä */".encode("latin-1"))
+        Path("deck.py").write_text(
+            "from pathlib import Path\nfrom inkflow import Deck, Slide\n"
+            + f"def main():\n    return {deck.format(css=f'Path({css!r})')}\n",
+            encoding="utf-8",
+        )
+        result = runner.invoke(main, command.split())
+        assert result.exit_code == 1
+        assert isinstance(result.exception, SystemExit)
+        output = " ".join(result.output.split())
+        assert message.format(field=field) in output
+
+    @pytest.mark.usefixtures("project")
+    @pytest.mark.parametrize(
+        ("overlay", "message"),
+        [
+            ("missing", "Overlay 'missing' not found"),
+            ("orphan", "Overlay 'gone' not found"),
+            ("orphan-of-path", "cannot read SVG"),
+            ("broken", "invalid SVG"),
+        ],
+    )
+    def test_an_unusable_overlay_is_an_error_of_its_slides(
+        self, runner: CliRunner, overlay: str, message: str
+    ) -> None:
+        Path("overlays").mkdir()
+        for name, parent in (("orphan", "gone"), ("orphan-of-path", "./gone.svg")):
+            orphan = _PARENTED_SVG.replace("builtin:base", parent)
+            Path(f"overlays/{name}.svg").write_text(orphan, encoding="utf-8")
+        Path("overlays/broken.svg").write_text("<svg", encoding="utf-8")
+        Path("deck.py").write_text(
+            "from pathlib import Path\nfrom inkflow import Deck, Slide\n"
+            + "def main():\n"
+            + "    shared = Path('slides/01.svg')\n"
+            + f"    slides = [Slide('bad', svg=shared, overlays=[{overlay!r}]),\n"
+            + "              Slide('good', svg=shared), Slide('no-file')]\n"
+            + "    return Deck(slides=slides)\n",
+            encoding="utf-8",
+        )
+        result = runner.invoke(main, ["verify"])
+        assert isinstance(result.exception, SystemExit)
+        found = re.findall(r"^(ok|warn|error) +([\w-]+) ", result.output, re.M)
+        assert found == [("error", "bad"), ("ok", "good"), ("error", "no-file")]
+        assert message in " ".join(result.output.split())
+        built = runner.invoke(main, ["build"])
+        assert isinstance(built.exception, SystemExit)
+        assert message in built.output
+
+    @pytest.mark.usefixtures("project")
+    def test_a_missing_deck_overlay_that_no_slide_shows(
+        self, runner: CliRunner
+    ) -> None:
+        Path("deck.py").write_text(
+            "from inkflow import Deck, Slide\n"
+            + "def main():\n"
+            + "    return Deck([Slide('01', overlays=[])], overlays=['gone'])\n",
+            encoding="utf-8",
+        )
+        for args, exit_code in ((["verify"], 0), (["svg", "sync"], 1)):
+            result = runner.invoke(main, args)
+            assert result.exit_code == exit_code, result.output
+            assert "Overlay 'gone' not found" in result.output
+        assert runner.invoke(main, ["verify", "--strict"]).exit_code == 1
+
+    @pytest.mark.usefixtures("project")
+    def test_sync_skips_a_missing_overlay_only_for_named_files(
+        self, runner: CliRunner
+    ) -> None:
+        Path("slides/other.svg").write_text(_PARENTED_SVG, encoding="utf-8")
+        Path("deck.py").write_text(
+            "from inkflow import Deck, Slide\n"
+            + "def main():\n"
+            + "    slides = [Slide('01', overlays=['gone']), Slide('other')]\n"
+            + "    return Deck(slides=slides)\n",
+            encoding="utf-8",
+        )
+        named = runner.invoke(main, ["svg", "sync", "slides/other.svg"])
+        assert named.exit_code == 0, named.output
+        for names in ([], ["slides/01.svg"]):
+            result = runner.invoke(main, ["svg", "sync", *names])
+            assert result.exit_code == 1
+            assert "Overlay 'gone' not found" in result.output
 
     @pytest.mark.usefixtures("project")
     def test_named_file_is_checked_although_another_slide_has_none(
