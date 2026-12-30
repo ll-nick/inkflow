@@ -159,10 +159,8 @@ _STAY = {
         for name in ("paths", "stroke", "fallback", "context", "zorder")
         for side in "ab"
     },
-    "multi_animation": {"multi"},
 }
-"""The slides per deck that come from a starred entry or lie between two of them, or
-that are the only one."""
+"""The slides per deck that come from a starred entry or lie between two of them."""
 
 
 @pytest.mark.parametrize("name", _DECKS)
@@ -175,7 +173,6 @@ def test_every_edit_of_every_deck(name: str, tmp_path: Path) -> None:
         repr(edit)
         for edit, _ in [*_every_edit(names), *_every_addition(names)]
         if not staying.isdisjoint(edit.slides_needed)
-        and (len(names) > 1 or isinstance(edit, edits.Remove))
     }
     reasons = {edit: reason for edit, reason in refused.items() if edit not in expected}
     assert not reasons, "add slides that have no entry of their own to _STAY"

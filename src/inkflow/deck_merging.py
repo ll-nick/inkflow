@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TypeAlias, cast
 
-from inkflow.code_layout import Bracketed, Node, lay_out, on_one_line
+from inkflow.code_layout import INDENT, Bracketed, Node, lay_out, on_one_line
 from inkflow.deck_writer import (
     DeckModule,
     Import,
@@ -251,7 +251,10 @@ def _index_of(name: str, deck: Deck, display: ast.List) -> int:
 
 
 def _blocks(display: ast.List, lines: list[str]) -> list[range]:
-    """The lines of each entry, with the comment lines right above it."""
+    """The lines of each entry, with the comment lines right above it.
+
+    A comment that is indented differently can belong to the entry before, so it stays.
+    """
     blocks: list[range] = []
     previous_end = display.lineno
     for element in display.elts:
@@ -263,15 +266,29 @@ def _blocks(display: ast.List, lines: list[str]) -> list[range]:
             raise MergeError(
                 "an entry of its list shares a line with other code or has parentheses"
             )
-        while start > previous_end and lines[start - 1].lstrip().startswith("#"):
+        while start > previous_end and lines[start - 1].startswith(f"{before}#"):
             start -= 1
-            if lines[start][: len(before)] != before or (
-                lines[start][len(before)] != "#"
-            ):
-                raise MergeError("a comment in its list is indented differently")
         blocks.append(range(start, end))
         previous_end = end
     return blocks
+
+
+def _lines_with_last_comma(display: ast.List, source: str) -> list[str]:
+    """The lines of ``source``, with a comma behind the last entry of ``display``."""
+    lines = split_lines(source)
+    if display.elts:
+        last = display.elts[-1]
+        row = cast("int", last.end_lineno) - 1
+        before, after = split_at(lines[row], cast("int", last.end_col_offset))
+        closing_row = cast("int", display.end_lineno) - 1
+        closing, _ = split_at(
+            lines[closing_row], cast("int", display.end_col_offset) - 1
+        )
+        # A comma or a parenthesis can follow on a line of its own.
+        rest = [after, *lines[row + 1 : closing_row], closing]
+        if not any(line.split("#")[0].strip() for line in rest):
+            lines[row] = f"{before},{after}"
+    return lines
 
 
 def _whole_line(display: ast.List, lines: list[str]) -> Bracketed:
@@ -322,11 +339,9 @@ class _SlideList:
         return cls(display, index, place, is_after)
 
     def with_edit(self, source: str) -> str:
-        if self.target is None and len(self.display.elts) == 1:
-            raise MergeError("it is the only entry of its list")
         if self.display.lineno == self.display.end_lineno:
             return "".join(self._changed_line(split_lines(source)))
-        lines = split_lines(source)
+        lines = _lines_with_last_comma(self.display, source)
         return "".join(self._changed_lines(lines))
 
     # ── All on one line ──
@@ -373,7 +388,7 @@ class _SlideList:
         """The comments that go with the removed entry, none for a move."""
         if self.target is not None or self.display.lineno == self.display.end_lineno:
             return []
-        lines = split_lines(source)
+        lines = _lines_with_last_comma(self.display, source)
         block = _blocks(self.display, lines)[self.index]
         return [text for row, text in _comments(source) if row in block]
 
@@ -413,7 +428,7 @@ class _Insertion:
     def with_edit(self, source: str) -> str:
         if self.display.lineno == self.display.end_lineno:
             return "".join(self._with_longer_line(split_lines(source)))
-        lines = split_lines(source)
+        lines = _lines_with_last_comma(self.display, source)
         return "".join(self._with_own_lines(lines))
 
     def comments_removed(self, _source: str) -> list[str]:
@@ -431,11 +446,14 @@ class _Insertion:
 
     def _with_own_lines(self, lines: list[str]) -> list[str]:
         blocks = _blocks(self.display, lines)
-        if not blocks:
-            raise MergeError("its list is empty, but not written as `[]`")
-        row = blocks[self.at - 1].stop if self.is_after else blocks[self.at].start
-        first = self.display.elts[0]
-        indent, _ = split_at(lines[first.lineno - 1], first.col_offset)
+        if blocks:
+            row = blocks[self.at - 1].stop if self.is_after else blocks[self.at].start
+            first = self.display.elts[0]
+            indent, _ = split_at(lines[first.lineno - 1], first.col_offset)
+        else:
+            row = cast("int", self.display.end_lineno) - 1
+            closing = lines[row]
+            indent = closing.removesuffix(closing.lstrip()) + INDENT
         new = _ended(lay_out(self.entry.node, indent, ","))
         return [*lines[:row], *new, *lines[row:]]
 

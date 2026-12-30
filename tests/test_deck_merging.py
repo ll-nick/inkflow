@@ -237,6 +237,43 @@ class TestMerged:
 
         assert draft.module.source == source('inkflow.Slide("b"),\n')
 
+    @pytest.mark.parametrize("comment", ["# two", "               # two"])
+    def test_a_comment_with_another_indentation_stays(
+        self, comment: str, tmp_path: Path
+    ) -> None:
+        source = _in_main('Slide("a"),  # one\nCOMMENT\nSlide("b"),\nSlide("c"),\n')
+        source = source.replace(" " * 12 + "COMMENT", comment)
+
+        draft = _draft(_load(tmp_path, source)).merged(edits.Remove("b"))
+
+        assert draft.module.source == source.replace('            Slide("b"),\n', "")
+        assert draft.removed_comments == ()
+
+    def test_the_last_entry_can_lack_a_comma(self, tmp_path: Path) -> None:
+        source = _in_main('Slide("a"),\n# About b.\nSlide("b")  # beside b\n')
+        draft = _draft(_load(tmp_path, source))
+
+        moved = draft.merged(edits.Move("b", before="a"))
+        removed = draft.merged(edits.Remove("b"))
+
+        assert moved.module.source == _in_main(
+            '# About b.\nSlide("b"),  # beside b\nSlide("a"),\n'
+        )
+        assert removed.module.source == _in_main('Slide("a"),\n')
+        assert removed.removed_comments == ("# About b.", "# beside b")
+
+    def test_the_only_slide_can_go(self, tmp_path: Path) -> None:
+        on_one_line = _draft(_load(tmp_path, _one_line('[Slide("a")]')))
+        on_its_own = _draft(_load(tmp_path, _in_main('Slide("a"),\n')))
+
+        for draft, expected in (
+            (on_one_line, _one_line("[]")),
+            (on_its_own, _in_main("")),
+        ):
+            assert draft.merged(edits.Remove("a")).module.source == expected.replace(
+                "Deck, Slide", "Deck"
+            )
+
     def test_a_one_line_list_without_spaces(self, tmp_path: Path) -> None:
         source = _one_line("[Slide('a'),Slide('b'),Slide('c'),]")
 
@@ -370,11 +407,22 @@ class TestAdded:
         new = f'Slide(\n    "new",\n    svg="content",\n    title="{title}",\n),\n'
         assert draft.module.source == _in_main(f'Slide("a"),\n{new}')
 
-    def test_a_list_with_only_a_comment(self, tmp_path: Path) -> None:
-        module = _load(tmp_path, _in_main("# Nothing yet.\n"))
+    @pytest.mark.parametrize("entries", ["", "# Nothing yet.\n"])
+    def test_an_empty_list_over_several_lines(
+        self, entries: str, tmp_path: Path
+    ) -> None:
+        module = _load(tmp_path, _in_main(entries))
 
-        with pytest.raises(MergeError, match="its list is empty"):
-            _ = _draft(module).merged(edits.Add(Slide("a")))
+        draft = _draft(module).merged(edits.Add(Slide("a")))
+
+        assert draft.module.source == _in_main(f'{entries}Slide("a"),\n')
+
+    def test_behind_an_entry_without_a_comma(self, tmp_path: Path) -> None:
+        module = _load(tmp_path, _in_main('Slide("a")  # beside a\n'))
+
+        draft = _draft(module).merged(edits.Add(Slide("b")))
+
+        assert draft.module.source == _in_main('Slide("a"),  # beside a\nSlide("b"),\n')
 
     def test_a_slide_that_the_code_already_has(self, tmp_path: Path) -> None:
         source = _in_main('Slide("a"),\nSlide("b"),\n')
@@ -537,13 +585,6 @@ Slide(
 
 
 class TestNotMerged:
-    def test_a_comment_without_indentation(self, tmp_path: Path) -> None:
-        source = _in_main('Slide("a"),\n# x\nSlide("b"),\n')
-        source = source.replace(" " * 12 + "# x", "# x")
-
-        with pytest.raises(MergeError, match="indented differently"):
-            _ = _draft(_load(tmp_path, source)).merged(edits.Remove("b"))
-
     @pytest.mark.parametrize(
         ("entries", "prelude", "reason"),
         [
@@ -553,8 +594,8 @@ class TestNotMerged:
             ('*[],\nSlide("a"),\n*[Slide("b")],\n', "", "starred entry"),
             ('Slide("a"), Slide("b")\n', "", "shares a line"),
             ('(Slide("a")),\nSlide("b"),\n', "", "shares a line"),
-            ('Slide("a"),\n', "", "the only entry"),
-            ('Slide("a"),  # one\n   # two\nSlide("b"),\n', "", "indented"),
+            ('Slide("a"),\nSlide("b")\n,\n', "", "shares a line"),
+            ('Slide("a"),\n(\n    Slide("b")\n)\n', "", "has parentheses"),
             (
                 'Slide("a"),\nSlide("b", title=str(uuid4())),\n',
                 "from uuid import uuid4\n",

@@ -350,7 +350,9 @@ If a helper makes the slide, or the name or a path in it is not a plain string,
 the duplicate is written out with the values it has at that moment, and the output says so.
 If another version of the talk uses the same list, it changes too,
 as it does when you edit the list by hand.
-Comments right above a slide belong to it: they move with the slide and are removed with it.
+Comments right above a slide belong to it if they are indented like it:
+they move with the slide and are removed with it.
+Other comments stay where they are.
 The output names the comments that were removed.
 
 New code is put on one line if it is short, otherwise on one line per argument or entry.
