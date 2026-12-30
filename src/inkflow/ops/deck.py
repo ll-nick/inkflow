@@ -4,8 +4,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from inkflow.code_layout import on_one_line
 from inkflow.deck_merging import MergeError
-from inkflow.deck_writer import WriteError, render_value
+from inkflow.deck_writer import WriteError, value_code
 from inkflow.edits import Add, Edit
 from inkflow.ops.changeset import ChangeSet
 from inkflow.ops.deck_edits import (
@@ -73,6 +74,6 @@ def _shown(edit: Edit) -> str:
     if isinstance(edit, Add):
         return f"edits.Add of slide {edit.changed_slide!r}"
     try:
-        return " ".join(line.strip() for line in render_value(edit).lines)
+        return on_one_line(value_code(edit).node)
     except WriteError:
         return repr(edit)

@@ -14,19 +14,11 @@ import dataclasses
 import io
 import tokenize
 import warnings
-from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TypeAlias, cast
 
-from inkflow.code_layout import (
-    Atom,
-    Bracketed,
-    Item,
-    fits,
-    lay_out,
-    on_one_line,
-)
+from inkflow.code_layout import Bracketed, Node, lay_out, on_one_line
 from inkflow.deck_writer import (
     DeckModule,
     Import,
@@ -214,32 +206,15 @@ def _constructor_span(value: object, module: DeckModule) -> _Span | None:
     return (location.line, location.column, location.end_line, location.end_column)
 
 
-@dataclass(frozen=True)
-class _DeckCall:
-    """The ``Deck(slides=[...])`` that made the deck."""
-
-    call: ast.Call
-    slides: ast.List
-    statement: ast.stmt | None
-    """The statement that returns or assigns the deck, if it does only that."""
-
-    @classmethod
-    def in_module(cls, module: DeckModule) -> _DeckCall:
-        span = _constructor_span(module.unedited_deck, module)
-        nodes = list(ast.walk(ast.parse(module.source)))
-        for call in nodes:
-            if not isinstance(call, ast.Call) or _span_of(call) != span:
-                continue
+def _slide_list(module: DeckModule) -> ast.List:
+    """The list in the ``Deck(slides=[...])`` that made the deck."""
+    span = _constructor_span(module.unedited_deck, module)
+    for call in ast.walk(ast.parse(module.source)):
+        if isinstance(call, ast.Call) and _span_of(call) == span:
             for keyword in call.keywords:
                 if keyword.arg == "slides" and isinstance(keyword.value, ast.List):
-                    statements = (
-                        node
-                        for node in nodes
-                        if isinstance(node, (ast.Return, ast.Assign, ast.AnnAssign))
-                        and node.value is call
-                    )
-                    return cls(call, keyword.value, next(statements, None))
-        raise MergeError("the deck is not made by a `Deck(slides=[...])` in deck.py")
+                    return keyword.value
+    raise MergeError("the deck is not made by a `Deck(slides=[...])` in deck.py")
 
 
 def _check_code_has_slides(edit: Edit, unedited_deck: Deck) -> None:
@@ -286,7 +261,7 @@ def _blocks(display: ast.List, lines: list[str]) -> list[range]:
         has_own_lines = not before.strip() and after.split("#")[0].strip() == ","
         if not has_own_lines:
             raise MergeError(
-                "its list does not have one entry per line as `ruff format` does"
+                "an entry of its list shares a line with other code or has parentheses"
             )
         while start > previous_end and lines[start - 1].lstrip().startswith("#"):
             start -= 1
@@ -299,30 +274,16 @@ def _blocks(display: ast.List, lines: list[str]) -> list[range]:
     return blocks
 
 
-@dataclass(frozen=True)
-class _ListLine:
-    """The line of a list that is written on a single one."""
-
-    before: str
-    entries: tuple[str, ...]
-    after: str
-
-    @classmethod
-    def of(cls, display: ast.List, lines: list[str]) -> _ListLine:
-        line = lines[display.lineno - 1]
-        before, _ = split_at(line, display.col_offset)
-        _, after = split_at(line, cast("int", display.end_col_offset))
-        entries = tuple(
-            line.encode()[e.col_offset : e.end_col_offset].decode()
-            for e in display.elts
-        )
-        result = cls(before, entries, after)
-        if result.with_entries(entries) != line:
-            raise MergeError("its list is not formatted as `ruff format` does")
-        return result
-
-    def with_entries(self, entries: Sequence[str]) -> str:
-        return f"{self.before}[{', '.join(entries)}]{self.after}"
+def _whole_line(display: ast.List, lines: list[str]) -> Bracketed:
+    """The line of a list that is written on a single one, with what is around it."""
+    line = lines[display.lineno - 1]
+    before, _ = split_at(line, display.col_offset)
+    _, after = split_at(line, cast("int", display.end_col_offset))
+    entries = tuple(
+        line.encode()[entry.col_offset : entry.end_col_offset].decode()
+        for entry in display.elts
+    )
+    return Bracketed(f"{before}[", entries, f"]{after}")
 
 
 @dataclass(frozen=True)
@@ -349,7 +310,7 @@ class _SlideList:
             raise MergeError(f"edits.{type(edit).__name__} is never merged")
         deck = module.unedited_deck
         _check_code_has_slides(edit, deck)
-        display = _DeckCall.in_module(module).slides
+        display = _slide_list(module)
         index = _index_of(edit.changed_slide, deck, display)
         if not isinstance(edit, Move):
             return cls(display, index, None)
@@ -363,43 +324,22 @@ class _SlideList:
     def with_edit(self, source: str) -> str:
         if self.target is None and len(self.display.elts) == 1:
             raise MergeError("it is the only entry of its list")
-        lines = split_lines(source)
         if self.display.lineno == self.display.end_lineno:
-            return "".join(self._changed_line(lines))
+            return "".join(self._changed_line(split_lines(source)))
+        lines = split_lines(source)
         return "".join(self._changed_lines(lines))
-
-    def _rearranged(self, entries: Sequence[str]) -> list[str]:
-        result = list(entries)
-        entry = result.pop(self.index)
-        if self.target is not None:
-            result.insert(self.target, entry)
-        return result
 
     # ── All on one line ──
 
     def _changed_line(self, lines: list[str]) -> list[str]:
         number = self.display.lineno - 1
-        line = _ListLine.of(self.display, lines)
-        if self.target is None and not self._keeps_layout(lines, line.after):
-            raise MergeError("the code around its list would need a new layout")
-        changed = line.with_entries(self._rearranged(line.entries))
+        line = _whole_line(self.display, lines)
+        entries = list(line.items)
+        entry = entries.pop(self.index)
+        if self.target is not None:
+            entries.insert(self.target, entry)
+        changed = on_one_line(dataclasses.replace(line, items=tuple(entries)))
         return [*lines[:number], changed, *lines[number + 1 :]]
-
-    def _keeps_layout(self, lines: list[str], after: str) -> bool:
-        """Whether ruff would leave the shorter line alone.
-
-        It joins a bracket that was split because it was too long, unless a comma
-        ends its last line.
-        """
-        tree = ast.parse("".join(lines))
-        around = [
-            node
-            for node in ast.walk(tree)
-            if isinstance(node, (ast.expr, ast.keyword))
-            and node.lineno <= self.display.lineno <= cast("int", node.end_lineno)
-        ]
-        is_alone = all(node.lineno == node.end_lineno for node in around)
-        return is_alone or after.split("#")[0].strip() == ","
 
     # ── One entry per line ──
 
@@ -433,7 +373,8 @@ class _SlideList:
         """The comments that go with the removed entry, none for a move."""
         if self.target is not None or self.display.lineno == self.display.end_lineno:
             return []
-        block = _blocks(self.display, split_lines(source))[self.index]
+        lines = split_lines(source)
+        block = _blocks(self.display, lines)[self.index]
         return [text for row, text in _comments(source) if row in block]
 
 
@@ -441,118 +382,66 @@ class _SlideList:
 class _Insertion:
     """A new entry for the list in the code."""
 
-    deck_call: _DeckCall
+    display: ast.List
     at: int
     """The index of the new entry."""
     is_after: bool
     """Whether it goes right behind the entry before it, and not right in front of the
     one after it. Blank lines and comments can lie between them."""
     entry: ValueCode
-    is_copy: bool
-    """Whether ``entry`` is the text of another one."""
 
     @classmethod
     def of(cls, edit: Add, module: DeckModule, copy_of: str | None) -> _Insertion:
         deck = module.unedited_deck
         _check_code_has_slides(edit, deck)
-        deck_call = _DeckCall.in_module(module)
-        at, is_after = len(deck_call.slides.elts), True
+        display = _slide_list(module)
+        at, is_after = len(display.elts), True
         for anchor in edit.slides_needed:
             is_after = edit.after is not None
-            at = _index_of(anchor, deck, deck_call.slides) + is_after
+            at = _index_of(anchor, deck, display) + is_after
         if copy_of is None:
             entry = value_code(edit.slide)
         else:
-            text = _copied_entry(copy_of, edit.slide, module, deck_call.slides)
-            entry = ValueCode(Atom(text), frozenset())
-        return cls(deck_call, at, is_after, entry, copy_of is not None)
+            text = _copied_entry(copy_of, edit.slide, module, display)
+            entry = ValueCode(text, frozenset())
+        return cls(display, at, is_after, entry)
 
     @property
     def imports(self) -> frozenset[Import]:
         return self.entry.imports
 
     def with_edit(self, source: str) -> str:
+        if self.display.lineno == self.display.end_lineno:
+            return "".join(self._with_longer_line(split_lines(source)))
         lines = split_lines(source)
-        display = self.deck_call.slides
-        if display.lineno == display.end_lineno:
-            replaced, new = self._widened(source, lines)
-        else:
-            replaced, new = self._own_lines(lines)
-        new_lines = "\n".join(new).split("\n")
-        # Code written anew has no shorter layout, but the text of a copy can have one.
-        if self.is_copy and any(
-            not fits(line) and f"{line}\n" not in lines for line in new_lines
-        ):
-            raise MergeError("the copied code would need a new layout")
-        added = [f"{line}\n" for line in new_lines]
-        return "".join([*lines[: replaced.start], *added, *lines[replaced.stop :]])
+        return "".join(self._with_own_lines(lines))
 
     def comments_removed(self, _source: str) -> list[str]:
         return []
 
-    def _own_lines(self, lines: list[str]) -> tuple[range, list[str]]:
-        """Where the entry goes into a list with one entry per line, and its lines."""
-        display = self.deck_call.slides
-        blocks = _blocks(display, lines)
+    def _with_longer_line(self, lines: list[str]) -> list[str]:
+        row = self.display.lineno - 1
+        line = _whole_line(self.display, lines)
+        entries: list[Node] = list(line.items)
+        entries.insert(self.at, self.entry.node)
+        opening = line.opening.lstrip()
+        indent = line.opening.removesuffix(opening)
+        widened = Bracketed(opening, tuple(entries), line.closing.rstrip("\n"))
+        return [*lines[:row], *_ended(lay_out(widened, indent)), *lines[row + 1 :]]
+
+    def _with_own_lines(self, lines: list[str]) -> list[str]:
+        blocks = _blocks(self.display, lines)
         if not blocks:
             raise MergeError("its list is empty, but not written as `[]`")
         row = blocks[self.at - 1].stop if self.is_after else blocks[self.at].start
-        first = display.elts[0]
+        first = self.display.elts[0]
         indent, _ = split_at(lines[first.lineno - 1], first.col_offset)
-        return range(row, row), lay_out(self.entry.node, indent, "", ",")
+        new = _ended(lay_out(self.entry.node, indent, ","))
+        return [*lines[:row], *new, *lines[row:]]
 
-    def _widened(self, source: str, lines: list[str]) -> tuple[range, list[str]]:
-        """The lines to replace for a list on one line, and the new ones."""
-        display = self.deck_call.slides
-        line = _ListLine.of(display, lines)
-        texts = list(line.entries)
-        texts.insert(self.at, on_one_line(self.entry.node))
-        widened = line.with_entries(texts).rstrip("\n")
-        row = display.lineno - 1
-        if fits(widened):
-            return range(row, row + 1), [widened]
 
-        entries = [Item("", Atom(text)) for text in line.entries]
-        old_list = Bracketed("[", tuple(entries), "]")
-        entries.insert(self.at, Item("", self.entry.node))
-        new_list = Bracketed("[", tuple(entries), "]")
-        name = line.before.lstrip()
-        if name == "slides=" and line.after.rstrip() == ",":
-            indent = line.before.removesuffix(name)
-            return range(row, row + 1), lay_out(new_list, indent, name, ",")
-        return self._call_laid_out(source, lines, old_list, new_list)
-
-    def _call_laid_out(
-        self, source: str, lines: list[str], old_list: Bracketed, new_list: Bracketed
-    ) -> tuple[range, list[str]]:
-        call, statement = self.deck_call.call, self.deck_call.statement
-        refusal = MergeError("the code around its list would need a new layout")
-        if statement is None or statement.lineno != call.lineno:
-            raise refusal
-        rows = range(call.lineno - 1, cast("int", call.end_lineno))
-        before, _ = split_at(lines[rows.start], call.col_offset)
-        _, after = split_at(lines[rows.stop - 1], cast("int", call.end_col_offset))
-        head = before.lstrip()
-        if after.strip() or any(row in rows for row, _ in _comments(source)):
-            raise refusal
-
-        def text_of(node: ast.expr) -> str:
-            return cast("str", ast.get_source_segment(source, node))
-
-        def laid_out(slides: Bracketed) -> list[str]:
-            items = [Item("", Atom(text_of(argument))) for argument in call.args]
-            for keyword in call.keywords:
-                is_list = keyword.value is self.deck_call.slides
-                value = slides if is_list else Atom(text_of(keyword.value))
-                prefix = "**" if keyword.arg is None else f"{keyword.arg}="
-                items.append(Item(prefix, value))
-            node = Bracketed(f"{text_of(call.func)}(", tuple(items), ")")
-            return lay_out(node, before.removesuffix(head), head, "")
-
-        written = [line.rstrip("\n") for line in lines[rows.start : rows.stop]]
-        if laid_out(old_list) != written:
-            raise refusal
-        return rows, laid_out(new_list)
+def _ended(lines: list[str]) -> list[str]:
+    return [f"{line}\n" for line in lines]
 
 
 def _comments(source: str) -> list[tuple[int, str]]:
@@ -590,9 +479,6 @@ def _copied_entry(
         != (new := cast("object", getattr(copied, field.name)))
     ]
     first_row, last_row = entry.lineno - 1, cast("int", entry.end_lineno) - 1
-    can_be_joined = first_row != last_row and not _ends_in_comma(entry, lines)
-    if can_be_joined and any(change.shortens for change in changes):
-        raise MergeError("the copied code would need a new layout")
     lines[last_row], _ = split_at(lines[last_row], cast("int", entry.end_col_offset))
     for change in sorted(changes, key=lambda c: (c.row, c.start), reverse=True):
         before, _ = split_at(lines[change.row], change.start)
@@ -600,15 +486,6 @@ def _copied_entry(
         lines[change.row] = before + change.text + after
     _, lines[first_row] = split_at(lines[first_row], entry.col_offset)
     return "".join(lines[first_row : last_row + 1])
-
-
-def _ends_in_comma(call: ast.Call, lines: list[str]) -> bool:
-    """Whether a comma behind the last argument keeps ruff from joining the lines."""
-    arguments = [*call.args, *(keyword.value for keyword in call.keywords)]
-    last = max(arguments, key=lambda node: (node.end_lineno, node.end_col_offset))
-    row, end = cast("int", last.end_lineno) - 1, cast("int", last.end_col_offset)
-    _, after = split_at(lines[row], end)
-    return after.split("#")[0].strip() == ","
 
 
 @dataclass(frozen=True)
@@ -619,10 +496,6 @@ class _TextChange:
     start: int
     end: int
     text: str
-
-    @property
-    def shortens(self) -> bool:
-        return len(self.text.encode()) < self.end - self.start
 
 
 def _changed_argument(

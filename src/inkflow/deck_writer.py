@@ -7,8 +7,8 @@ decorator: it adds them with the first edit and removes them with the last. Of
 everything else in the file only the imports change, and mixed line endings become
 those of the first line.
 
-Values have one fixed spelling per class and the layout ruff's formatter produces, so
-writing the same edits twice gives the same text.
+Values have one fixed spelling per class, so writing the same edits twice gives the same
+text. The layout is only meant to be readable: formatting is up to the author.
 """
 
 from __future__ import annotations
@@ -35,12 +35,11 @@ import inkflow
 from inkflow.code_layout import (
     INDENT,
     LINE_WIDTH,
-    Atom,
     Bracketed,
-    Item,
     Node,
-    lay_out,
     on_one_line,
+    one_item_per_line,
+    prefixed,
 )
 from inkflow.deck_imports import prepare_imports
 from inkflow.edits import Edit, applied_by, unedited
@@ -57,12 +56,10 @@ __all__ = [
     "DECK_MODULE",
     "DeckModule",
     "Import",
-    "RenderedValue",
     "ValueCode",
     "WriteError",
     "add_imports",
     "drop_unused_imports",
-    "render_value",
     "structure",
     "value_code",
 ]
@@ -88,14 +85,6 @@ class Import:
 
 
 @dataclass(frozen=True)
-class RenderedValue:
-    lines: list[str]
-    """Source lines, without line endings."""
-    imports: frozenset[Import]
-    """What the source needs imported."""
-
-
-@dataclass(frozen=True)
 class ValueCode:
     """The code of a value, not laid out yet."""
 
@@ -108,14 +97,6 @@ def value_code(value: object) -> ValueCode:
     renderer = _Renderer()
     node = renderer.node(value)
     return ValueCode(node, frozenset(renderer.imports))
-
-
-def render_value(
-    value: object, indent: str = "", head: str = "", tail: str = ""
-) -> RenderedValue:
-    """``<head><value><tail>`` as source lines starting at ``indent``."""
-    code = value_code(value)
-    return RenderedValue(lay_out(code.node, indent, head, tail), code.imports)
 
 
 # ── Values ─────────────────────────────────────────────────────────────────────
@@ -254,33 +235,33 @@ class _Renderer:
 
     def node(self, value: object) -> Node:
         if value is None or isinstance(value, bool):
-            return Atom(repr(value))
+            return repr(value)
         if isinstance(value, enum.Enum):
-            return Atom(f"{self._spell(type(value))}.{value.name}")
+            return f"{self._spell(type(value))}.{value.name}"
         if isinstance(value, int):
-            return Atom(repr(value))
+            return repr(value)
         if isinstance(value, float):
             if not math.isfinite(value):
                 raise WriteError(f"cannot write the number {value}")
-            return Atom(repr(value))
+            return repr(value)
         if isinstance(value, str):
             return self._string_node(value)
         if isinstance(value, Path):
-            return Atom(f"{self._spell(Path)}({_string(value.as_posix())})")
+            return f"{self._spell(Path)}({_string(value.as_posix())})"
         if isinstance(value, list):
             items = cast("list[object]", value)
-            return Bracketed("[", tuple(Item("", self.node(i)) for i in items), "]")
+            return Bracketed("[", tuple(self.node(i) for i in items), "]")
         if isinstance(value, tuple):
             items = cast("tuple[object, ...]", value)
             if len(items) == 1:
-                return Atom("(" + on_one_line(self.node(items[0])) + ",)")
-            return Bracketed("(", tuple(Item("", self.node(i)) for i in items), ")")
+                return "(" + on_one_line(self.node(items[0])) + ",)"
+            return Bracketed("(", tuple(self.node(i) for i in items), ")")
         if isinstance(value, dict):
             entries = cast("dict[object, object]", value)
             return Bracketed(
                 "{",
                 tuple(
-                    Item(on_one_line(self.node(key)) + ": ", self.node(item))
+                    prefixed(on_one_line(self.node(key)) + ": ", self.node(item))
                     for key, item in entries.items()
                 ),
                 "}",
@@ -292,26 +273,26 @@ class _Renderer:
     def _string_node(self, value: str) -> Node:
         cls = type(value)
         if cls is str:
-            return Atom(_string(value))
+            return _string(value)
         spelling = self._spell(cls)
         if isinstance(value, Easing):
             preset = _preset_name(value, Easing)
             if preset is not None:
-                return Atom(f"{spelling}.{preset}")
+                return f"{spelling}.{preset}"
             prefix = "cubic-bezier("
             if value.startswith(prefix) and value.endswith(")"):
-                return Atom(f"{spelling}.cubic_bezier({value[len(prefix) :]}")
-            return Atom(f"{spelling}.raw({_string(value)})")
+                return f"{spelling}.cubic_bezier({value[len(prefix) :]}"
+            return f"{spelling}.raw({_string(value)})"
         if isinstance(value, Trigger):
             preset = _preset_name(value, Trigger)
             if preset is not None:
-                return Atom(f"{spelling}.{preset}")
+                return f"{spelling}.{preset}"
             if value.explicit_step is not None:
-                return Atom(f"{spelling}.at({value.explicit_step})")
+                return f"{spelling}.at({value.explicit_step})"
         raise WriteError(f"cannot write the {cls.__qualname__} value {value!r}")
 
     def _dataclass_node(self, value: DataclassInstance) -> Node:
-        items: list[Item] = []
+        items: list[Node] = []
         positional = True
         for field in dataclasses.fields(value):
             if not field.init:
@@ -320,12 +301,12 @@ class _Renderer:
             default = _default_of(cast("dataclasses.Field[object]", field))
             required = default is dataclasses.MISSING
             if required and positional and not field.kw_only:
-                items.append(Item("", self.node(current)))
+                items.append(self.node(current))
                 continue
             positional = False
             if not required and structure(current) == structure(default):
                 continue
-            items.append(Item(f"{field.name}=", self.node(current)))
+            items.append(prefixed(f"{field.name}=", self.node(current)))
         callee = self._spell(type(value)) + "("
         return Bracketed(callee, tuple(items), ")")
 
@@ -337,7 +318,7 @@ class _Renderer:
                 + "without attributes of their own can be written; set the values in "
                 + "the class body instead"
             )
-        return Atom(self._spell(type(value)) + "()")
+        return self._spell(type(value)) + "()"
 
 
 # ── Module ─────────────────────────────────────────────────────────────────────
@@ -565,13 +546,15 @@ def drop_unused_imports(source: str, previous: str) -> str:
     return _with_imports(source, frozenset(), unused) if unused else source
 
 
-def _render_edits(edits: Sequence[Edit]) -> RenderedValue:
-    """The ``EDITS`` statement, with one edit per line for readable diffs."""
-    rendered = [render_value(edit, INDENT, tail=",") for edit in edits]
-    return RenderedValue(
-        ["EDITS = [", *(line for edit in rendered for line in edit.lines), "]"],
-        frozenset(needed for edit in rendered for needed in edit.imports),
-    )
+def _edits_code(edits: Sequence[Edit]) -> tuple[list[str], frozenset[Import]]:
+    """The lines of the ``EDITS`` statement, and what they need imported.
+
+    Each edit starts on a line of its own, however short, for readable diffs.
+    """
+    codes = [value_code(edit) for edit in edits]
+    statement = Bracketed("EDITS = [", tuple(code.node for code in codes), "]")
+    imports = frozenset(needed for code in codes for needed in code.imports)
+    return one_item_per_line(statement, ""), imports
 
 
 def _edits_statement(tree: ast.Module) -> ast.stmt:
@@ -758,15 +741,15 @@ class DeckModule:
 
     def _source_with(self, edits: Sequence[Edit]) -> str:
         source = self.source
-        rendered = _render_edits(edits)
-        needed = rendered.imports | {Import("inkflow", "edits")}
+        statement_lines, imports = _edits_code(edits)
+        needed = imports | {Import("inkflow", "edits")}
         if not self._has_edits:
             return _with_edits_added(
-                _with_imports(source, needed, set()), rendered.lines
+                _with_imports(source, needed, set()), statement_lines
             )
         if edits:
             statement = _edits_statement(ast.parse(source))
-            text = "\n".join(rendered.lines)
+            text = "\n".join(statement_lines)
             written = "".join(_replace_statement(split_lines(source), statement, text))
         else:
             written = _with_edits_removed(source)

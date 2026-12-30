@@ -237,6 +237,23 @@ class TestMerged:
 
         assert draft.module.source == source('inkflow.Slide("b"),\n')
 
+    def test_a_one_line_list_without_spaces(self, tmp_path: Path) -> None:
+        source = _one_line("[Slide('a'),Slide('b'),Slide('c'),]")
+
+        draft = _draft(_load(tmp_path, source)).merged(edits.Remove("a"))
+
+        assert draft.module.source == _one_line("[Slide('b'), Slide('c')]")
+
+    def test_a_one_line_list_inside_a_call_that_is_split(self, tmp_path: Path) -> None:
+        source = _one_line("[Slide('a'), Slide('b')]").replace(
+            "slides=[Slide('a'), Slide('b')]",
+            "\n        slides=[Slide('a'), Slide('b')]\n    ",
+        )
+
+        draft = _draft(_load(tmp_path, source)).merged(edits.Remove("a"))
+
+        assert draft.module.source == source.replace("Slide('a'), ", "")
+
     def test_a_move_stays_above_the_next_heading(self, tmp_path: Path) -> None:
         source = _in_main('Slide("a"),\n\n# Part 2\n\nSlide("b"),\nSlide("c"),\n')
 
@@ -251,74 +268,14 @@ class TestMerged:
         )
 
 
-_ON_ONE_LINE = [
-    (
-        """\
-    return Deck(slides=[])
-""",
-        """\
-    return Deck(slides=[Slide("new-slide")])
-""",
-    ),
-    (
-        """\
-    return Deck(slides=[Slide("agenda"), Slide("long-summary", svg="content")])
-""",
-        """\
-    return Deck(
-        slides=[
-            Slide("agenda"),
-            Slide("long-summary", svg="content"),
-            Slide("new-slide"),
-        ]
-    )
-""",
-    ),
-    (
-        """\
-    deck = Deck(title="Talk", slides=[Slide("first"), Slide("b", title="1. Ü")])
-    return deck
-""",
-        """\
-    deck = Deck(
-        title="Talk",
-        slides=[Slide("first"), Slide("b", title="1. Ü"), Slide("new-slide")],
-    )
-    return deck
-""",
-    ),
-    (
-        """\
-    return Deck(
-        title="A talk", slides=[Slide("first", title="1. # The first")], **OPTIONS
-    )
-""",
-        """\
-    return Deck(
-        title="A talk",
-        slides=[Slide("first", title="1. # The first"), Slide("new-slide")],
-        **OPTIONS,
-    )
-""",
-    ),
-    (
-        """\
-    return Deck(
-        title="Talk",
-        slides=[Slide("agenda"), Slide("long-summary", svg="content")],
-    )
-""",
-        """\
-    return Deck(
-        title="Talk",
-        slides=[
-            Slide("agenda"),
-            Slide("long-summary", svg="content"),
-            Slide("new-slide"),
-        ],
-    )
-""",
-    ),
+_LONG_LINES = [
+    'return Deck(slides=[LIST], title="A talk", **OPTIONS)',
+    "return copy(Deck(slides=[LIST]))",
+    "return Deck(  # note\n        slides=[LIST]\n    )",
+    "return Deck(\n        slides=[LIST],\n    )",
+    "return Deck(slides=[LIST])  # note",
+    "return Deck(slides=[LIST], )",
+    "deck = Deck(slides=[LIST])\n    return deck",
 ]
 
 
@@ -360,40 +317,58 @@ class TestAdded:
             'Slide("a"),\nSlide("x", transition=transitions.Cut()),\n'
         ).replace("Deck, Slide", "Deck, Slide, transitions", 1)
 
-    @pytest.mark.parametrize(("before", "after"), _ON_ONE_LINE)
-    def test_a_list_on_one_line(self, before: str, after: str, tmp_path: Path) -> None:
-        def deck_with(body: str) -> str:
-            head = "from inkflow import Deck, Slide\n\nOPTIONS = {}\n\n\ndef main():\n"
-            return head + body
+    def test_a_list_that_stays_on_one_line(self, tmp_path: Path) -> None:
+        draft = _draft(_load(tmp_path, _one_line("[]")))
 
-        module = _load(tmp_path, deck_with(before))
+        for name in "ab":
+            draft = draft.merged(edits.Add(Slide(name)))
 
-        draft = _draft(module).merged(edits.Add(Slide("new-slide")))
+        assert draft.module.source == _one_line('[Slide("a"), Slide("b")]')
 
-        assert draft.module.source == deck_with(after)
+    @pytest.mark.parametrize("copy_of", [None, "a"])
+    def test_a_place_in_a_list_on_one_line(
+        self, copy_of: str | None, tmp_path: Path
+    ) -> None:
+        module = _load(tmp_path, _one_line("[Slide('a'), Slide('b')]"))
 
-    @pytest.mark.parametrize(
-        "code",
-        [
-            "return copy(Deck(slides=[LIST]))",
-            "return Deck(  # note\n        slides=[LIST]\n    )",
-            "return Deck(slides=[LIST])  # note",
-            "return Deck(slides=[LIST], )",
-        ],
-    )
-    def test_code_around_a_long_line_that_it_leaves_alone(
+        draft = _draft(module).merged(edits.Add(Slide("x"), after="a"), copy_of)
+
+        new = "Slide('x')" if copy_of else 'Slide("x")'
+        assert draft.copy_problem is None
+        assert draft.module.source == _one_line(f"[Slide('a'), {new}, Slide('b')]")
+
+    @pytest.mark.parametrize("code", _LONG_LINES)
+    def test_only_the_list_is_split_if_its_line_gets_too_long(
         self, code: str, tmp_path: Path
     ) -> None:
-        listed = 'Slide("a", title="A long title for this slide"), Slide("b")'
+        first, last = (
+            'Slide("a", title="A long title. # Ü")',
+            'Slide("b", svg="center")',
+        )
+        new = 'Slide("a-new-slide-with-a-name")'
         source = (
-            "from copy import copy\n\nfrom inkflow import Deck, Slide\n\n\n"
-            + f"def main() -> Deck:\n    {code.replace('LIST', listed)}\n"
+            "from copy import copy\n\nfrom inkflow import Deck, Slide\n\n"
+            + f"OPTIONS = {{}}\n\n\ndef main() -> Deck:\n    {code}\n"
+        )
+        module = _load(tmp_path, source.replace("LIST", f"{first}, {last}"))
+
+        draft = _draft(module).merged(edits.Add(Slide("a-new-slide-with-a-name")))
+
+        line = next(line for line in source.split("\n") if "LIST" in line)
+        indent = line[: -len(line.lstrip())]
+        entries = "".join(f"{indent}    {e},\n" for e in (first, last, new))
+        assert draft.module.source == source.replace("LIST", f"\n{entries}{indent}")
+
+    def test_a_long_slide_has_one_argument_per_line(self, tmp_path: Path) -> None:
+        title = "A title that is too long for one line with the rest"
+        slide = Slide("new", svg="content", title=title)
+
+        draft = _draft(_load(tmp_path, _in_main('Slide("a"),\n'))).merged(
+            edits.Add(slide)
         )
 
-        with pytest.raises(MergeError, match="new layout"):
-            _ = _draft(_load(tmp_path, source)).merged(
-                edits.Add(Slide("new-slide-with-a-name"))
-            )
+        new = f'Slide(\n    "new",\n    svg="content",\n    title="{title}",\n),\n'
+        assert draft.module.source == _in_main(f'Slide("a"),\n{new}')
 
     def test_a_list_with_only_a_comment(self, tmp_path: Path) -> None:
         module = _load(tmp_path, _in_main("# Nothing yet.\n"))
@@ -543,33 +518,22 @@ Slide(
         assert draft.copy_problem is None
         assert draft.module.source.count(title) == 2
 
-    def test_a_title_of_wide_characters(self, tmp_path: Path) -> None:
-        entry = f'Slide("a", title="{"題" * 25}")'
-        source = _in_main(f"{entry},\n")
-        copied = Slide("a-much-longer-name", title="題" * 25)
-
-        draft = _draft(_load(tmp_path, source)).merged(
-            edits.Add(copied, after="a"), copy_of="a"
-        )
-
-        # On one line it has less than 88 characters, but they are wider than that.
-        assert 'Slide(\n                "a-much-longer-name",\n' in draft.module.source
-
     @pytest.mark.parametrize("name", ["b", "a-much-longer-name-than-the-old-one"])
-    def test_text_that_would_need_a_new_layout(self, name: str, tmp_path: Path) -> None:
+    def test_the_line_breaks_of_the_original_stay(
+        self, name: str, tmp_path: Path
+    ) -> None:
         title = "A title that fills a line."
         entry = f'Slide(\n    "aa", svg="content", title="{title}", font_size=20\n)'
-        source = _in_main(f"{entry},\n")
         copied = Slide(name, svg="content", title=title, font_size=20)
 
-        draft = _draft(_load(tmp_path, source)).merged(
+        draft = _draft(_load(tmp_path, _in_main(f"{entry},\n"))).merged(
             edits.Add(copied, after="aa"), copy_of="aa"
         )
 
-        added = draft.module.source.replace(entry, "")
-        assert (f'Slide("{name}", svg="content", title=' in added) == (name == "b")
-        assert f'"{name}"' in added
-        assert max(map(len, added.split("\n"))) <= 88
+        assert draft.copy_problem is None
+        assert draft.module.source == _in_main(
+            f"{entry},\n{entry.replace('aa', name)},\n"
+        )
 
 
 class TestNotMerged:
@@ -584,14 +548,13 @@ class TestNotMerged:
         ("entries", "prelude", "reason"),
         [
             ('*[Slide(n) for n in "ab"],\n', "", "from a starred entry"),
-            ('Slide("a"),  # one\n   # two\nSlide("b"),\n', "", "indented"),
             ('*[Slide("a"), Slide("b")],\n', "", "from a starred entry"),
             ("*pair(),\n", '\ndef pair():\n    return [Slide("a")]\n', "starred entry"),
             ('*[],\nSlide("a"),\n*[Slide("b")],\n', "", "starred entry"),
+            ('Slide("a"), Slide("b")\n', "", "shares a line"),
+            ('(Slide("a")),\nSlide("b"),\n', "", "shares a line"),
             ('Slide("a"),\n', "", "the only entry"),
-            ('Slide("a"), Slide("b")\n', "", "one entry per line"),
-            ('(Slide("a")),\nSlide("b"),\n', "", "one entry per line"),
-            ('Slide("a"),\nSlide("b")\n', "", "one entry per line"),
+            ('Slide("a"),  # one\n   # two\nSlide("b"),\n', "", "indented"),
             (
                 'Slide("a"),\nSlide("b", title=str(uuid4())),\n',
                 "from uuid import uuid4\n",
@@ -602,11 +565,10 @@ class TestNotMerged:
     def test_code_it_leaves_alone(
         self, entries: str, prelude: str, reason: str, tmp_path: Path
     ) -> None:
-        name = "b" if entries.endswith('Slide("b")\n') else "a"
         module = _load(tmp_path, _in_main(entries, prelude))
 
         with pytest.raises(MergeError, match=reason):
-            _ = _draft(module).merged(edits.Remove(name))
+            _ = _draft(module).merged(edits.Remove("a"))
 
     @pytest.mark.parametrize("stop", ["raise ValueError", "raise SystemExit"])
     def test_a_deck_that_refuses_the_change(self, stop: str, tmp_path: Path) -> None:
@@ -616,12 +578,6 @@ class TestNotMerged:
         with pytest.raises(MergeError, match="does not run"):
             _ = _draft(_load(tmp_path, source)).merged(edits.Remove("a"))
 
-    def test_a_one_line_list_without_spaces(self, tmp_path: Path) -> None:
-        source = _one_line("[Slide('a'),Slide('b')]")
-
-        with pytest.raises(MergeError, match="ruff format"):
-            _ = _draft(_load(tmp_path, source)).merged(edits.Remove("a"))
-
     def test_an_anchor_outside_the_list(self, tmp_path: Path) -> None:
         entries = 'Slide("a"),\n*[\n    Slide("b"),\n],\n'
 
@@ -629,19 +585,6 @@ class TestNotMerged:
             _ = _draft(_load(tmp_path, _in_main(entries))).merged(
                 edits.Move("a", after="b")
             )
-
-    def test_a_line_that_ruff_would_join_with_others(self, tmp_path: Path) -> None:
-        source = (
-            "from inkflow import Deck, Slide\n\n\ndef main() -> Deck:\n"
-            + "    return Deck(\n        slides=[Slide('a'), Slide('b')]\n    )\n"
-        )
-        draft = _draft(_load(tmp_path, source))
-
-        with pytest.raises(MergeError, match="new layout"):
-            _ = draft.merged(edits.Remove("a"))
-        assert "[Slide('b'), Slide('a')]" in (
-            draft.merged(edits.Move("a", after="b")).module.source
-        )
 
     def test_an_edit_class_of_the_author(self, tmp_path: Path) -> None:
         class Drop(edits.Remove): ...

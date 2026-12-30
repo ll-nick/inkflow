@@ -75,6 +75,14 @@ def test_edits_that_do_not_fit_stay_with_a_reason(deck_file: Path) -> None:
     assert _ids(deck_file) == ["b", "c", "a", "y"]
 
 
+def test_an_edit_is_shown_with_the_exact_name(deck_file: Path) -> None:
+    _write(deck_file, 'edits.Remove("x  y")', code=_CODE.replace('"xy"', '["x  y"]'))
+
+    result = CliRunner().invoke(main, ["deck", "merge-edits"])
+
+    assert 'edits.Remove("x  y")' in result.output
+
+
 def test_removed_comments_and_reasons_are_named(deck_file: Path) -> None:
     _write(deck_file, 'edits.Remove("x")', 'edits.Remove("b")')
 

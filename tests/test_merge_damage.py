@@ -104,18 +104,15 @@ def _copied(slide: Slide) -> Slide:
     return result
 
 
-def _assert_ruff_clean(sources: list[str], directory: Path) -> None:
+def _assert_names_are_imported_and_used(sources: list[str], directory: Path) -> None:
     directory.mkdir()
     for number, source in enumerate(sources):
         _ = (directory / f"deck_{number}.py").write_text(source, encoding="utf-8")
-    for command in (["format", "--diff"], ["check", "--select", "E,F,I"]):
-        result = subprocess.run(
-            [sys.executable, "-m", "ruff", *command, "--isolated", str(directory)],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        assert result.returncode == 0, result.stdout[:3000]
+    command = ["ruff", "check", "--select", "F", "--isolated", str(directory)]
+    result = subprocess.run(
+        [sys.executable, "-m", *command], capture_output=True, text=True, check=False
+    )
+    assert result.returncode == 0, result.stdout[:3000]
 
 
 def _assert_no_damage(path: Path, tmp_path: Path) -> dict[str, str]:
@@ -143,7 +140,7 @@ def _assert_no_damage(path: Path, tmp_path: Path) -> dict[str, str]:
             assert _code_lines(source) > code_lines, edit
         else:
             assert _code_lines(source) < code_lines, edit
-    _assert_ruff_clean(merged, tmp_path / "merged")
+    _assert_names_are_imported_and_used(merged, tmp_path / "merged")
     return refused
 
 
@@ -186,7 +183,7 @@ def test_every_edit_of_every_deck(name: str, tmp_path: Path) -> None:
 
 
 # How many slides of a deck are not written as `Slide(...)` that can be repeated.
-_WRITTEN_OUT = {"deck_edits": 2, "edit_button": 1, "overlays": 5, "video": 10}
+_WRITTEN_OUT = {"deck_edits": 2, "overlays": 5, "video": 10}
 
 
 @pytest.mark.parametrize("name", _DECKS)
@@ -208,7 +205,7 @@ def test_a_copy_of_every_slide(name: str, tmp_path: Path) -> None:
         assert _comments(draft.module.source) >= comments
         assert _code_lines(draft.module.source) > code_lines
     assert written_out == _WRITTEN_OUT.get(name, 0)
-    _assert_ruff_clean(merged, tmp_path / "merged")
+    _assert_names_are_imported_and_used(merged, tmp_path / "merged")
 
 
 def test_the_starter_deck(tmp_path: Path) -> None:
