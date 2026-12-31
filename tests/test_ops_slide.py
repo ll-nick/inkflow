@@ -302,7 +302,7 @@ class TestVerify:
 
         assert result.exit_code == 1
         output = " ".join(result.output.split())
-        assert "error deck.py edits.Move of slide 'a' (deck.py:5) is skipped" in output
+        assert "error deck.py edits.Move of slide 'a' (deck.py:6) is skipped" in output
 
     def test_edits_that_are_moot_are_no_error(self) -> None:
         _ = _run_ok("slide", "remove", "a")

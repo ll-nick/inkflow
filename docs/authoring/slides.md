@@ -346,13 +346,17 @@ one per line or all on one line,
 the commands change that list.
 An entry is moved as it is, so it can also be a call of your own helper or contain computed values.
 A duplicate repeats the code of a `Slide(...)` with the new name and paths in it.
-If a helper makes the slide, the name or a path in it is not a plain string,
-or a line gets too long with the new name,
+If a helper makes the slide, or the name or a path in it is not a plain string,
 the duplicate is written out with the values it has at that moment, and the output says so.
 If another version of the talk uses the same list, it changes too,
 as it does when you edit the list by hand.
-Comments right above a slide belong to it: they move with the slide and are removed with it.
+Comments right above a slide belong to it if they are indented like it:
+they move with the slide and are removed with it.
+Other comments stay where they are.
 The output names the comments that were removed.
+
+New code is put on one line if it is short, otherwise on one line per argument or entry.
+Run your own formatter afterwards if you want another layout.
 
 The commands also work when the code builds its slides in another way,
 for example in a loop, in a helper that returns several, or in a list outside `Deck(...)`.

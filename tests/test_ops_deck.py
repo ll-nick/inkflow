@@ -34,7 +34,7 @@ def deck_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 def _write(deck_file: Path, *entries: str, code: str = _CODE) -> None:
     listed = "".join(f"    {entry},\n" for entry in entries)
     source = code.replace("Deck, Slide\n", "Deck, Slide, edits\n", 1).replace(
-        "\n\ndef main", f"\nEDITS = [\n{listed}]\n\n\n@edits.apply(EDITS)\ndef main"
+        "\n\ndef main", f"\n\nEDITS = [\n{listed}]\n\n\n@edits.apply(EDITS)\ndef main"
     )
     _ = deck_file.write_text(source, encoding="utf-8")
 
@@ -73,6 +73,14 @@ def test_edits_that_do_not_fit_stay_with_a_reason(deck_file: Path) -> None:
     source = deck_file.read_text(encoding="utf-8")
     assert 'EDITS = [\n    edits.Remove("x"),\n]' in source
     assert _ids(deck_file) == ["b", "c", "a", "y"]
+
+
+def test_an_edit_is_shown_with_the_exact_name(deck_file: Path) -> None:
+    _write(deck_file, 'edits.Remove("x  y")', code=_CODE.replace('"xy"', '["x  y"]'))
+
+    result = CliRunner().invoke(main, ["deck", "merge-edits"])
+
+    assert 'edits.Remove("x  y")' in result.output
 
 
 def test_removed_comments_and_reasons_are_named(deck_file: Path) -> None:

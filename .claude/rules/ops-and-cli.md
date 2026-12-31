@@ -66,11 +66,13 @@ That works however the slides are built, as long as `deck.py` has a top-level `d
   and refuses anything it does not recognize with a `MergeError`.
   Never follow variables or ask what else uses the code: that cannot be made complete.
 - An entry without a star is exactly one slide, so it moves as text, whatever its code does.
+- **How `deck.py` is formatted is up to its author.**
+  New code only has to be readable: one line if that is short, otherwise one item per line.
+  An edit is never refused because of how the result looks.
 - A new entry is written with `value_code`.
   A duplicate repeats the text of the original if that is a `Slide(...)` call,
   so that shared constants stay shared.
-  It is written out if the text cannot be changed safely or would need a new layout,
-  and the output has to say so.
+  It is written out if the text cannot be changed safely, and the output has to say so.
 - A duplicate gets copies of all files that belong to the slide.
   Whether a file does is decided by the syntax: a layout stays shared, a `Path` is copied.
   Files outside the project are never created or changed.

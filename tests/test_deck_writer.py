@@ -1,9 +1,8 @@
-# ruff: noqa: E501  (expected source is laid out for the top level, 88 wide)
+# ruff: noqa: E501  (source of decks is not wrapped)
 from __future__ import annotations
 
 import codecs
 import dataclasses
-import subprocess
 import sys
 import textwrap
 from collections.abc import Sequence
@@ -24,15 +23,16 @@ from inkflow import (
     edits,
     transitions,
 )
+from inkflow.code_layout import lay_out, on_one_line
 from inkflow.deck_writer import (
     DECK_MODULE,
     EDITS_COMMENT,
     DeckModule,
     Import,
-    RenderedValue,
+    ValueCode,
     WriteError,
-    render_value,
     structure,
+    value_code,
 )
 from inkflow.edits import Edit
 
@@ -42,107 +42,65 @@ class External(transitions.Transition):
     """A transition from another package, imported by its module path."""
 
 
-def _render(deck: Deck) -> RenderedValue:
-    """Render ``deck`` and check that the source evaluates back to it."""
-    rendered = render_value(deck, head="return ")
-    imports = "".join(f"from {i.module} import {i.name}\n" for i in rendered.imports)
-    body = render_value(deck, "    ", "return ").lines
-    namespace: dict[str, object] = {}
-    exec(imports + "def main():\n" + "\n".join(body), namespace)
-    main = namespace["main"]
-    assert callable(main)
-    assert structure(main()) == structure(deck)
-    return rendered
+def _render(deck: Deck) -> ValueCode:
+    """The code of ``deck``, checked to evaluate back to it however it is laid out."""
+    code = value_code(deck)
+    imports = "".join(f"from {i.module} import {i.name}\n" for i in code.imports)
+    for text in (on_one_line(code.node), "\n".join(lay_out(code.node, ""))):
+        namespace: dict[str, object] = {}
+        exec(f"{imports}deck = {text}", namespace)
+        assert structure(namespace["deck"]) == structure(deck)
+    return code
 
 
 def _source(deck: Deck) -> str:
-    """The source of ``return <deck>`` at the top level, checked by `_render`."""
-    return "\n".join(_render(deck).lines) + "\n"
+    return on_one_line(_render(deck).node)
 
 
 class TestLayout:
-    def test_a_deck_that_fits_stays_on_one_line(self) -> None:
-        assert _source(Deck(slides=[Slide("a")])) == (
-            'return Deck(slides=[Slide("a")])\n'
-        )
+    def test_short_code_stays_on_one_line(self) -> None:
+        node = value_code(Deck(slides=[Slide("a")])).node
 
-    def test_a_single_item_is_split_inside_its_bracket(self) -> None:
-        cue = animations.SlideIn("box", direction=Direction.DOWN, distance=300)
+        assert lay_out(node, "    ", ",") == ['    Deck(slides=[Slide("a")]),']
 
-        assert _source(Deck(slides=[Slide("diagram", animations=[cue])])) == (
-            textwrap.dedent(
-                """\
-                return Deck(
-                    slides=[
-                        Slide(
-                            "diagram",
-                            animations=[
-                                animations.SlideIn("box", direction=Direction.DOWN, distance=300)
-                            ],
-                        )
-                    ]
-                )
-                """
-            )
-        )
+    @pytest.mark.parametrize(("extra", "is_split"), [(0, False), (1, True)])
+    def test_the_longest_line(self, extra: int, is_split: bool) -> None:
+        name = "a" * (88 - len('    Slide(""),') + extra)
 
-    def test_several_items_go_one_per_line(self) -> None:
-        deck = Deck(
-            slides=[Slide("a"), Slide("b")],
-            transition=transitions.Crossfade(),
-            title="A talk with a title long enough to split the deck",
-        )
+        lines = lay_out(value_code(Slide(name)).node, "    ", ",")
 
-        assert _source(deck) == textwrap.dedent(
+        assert (len(lines) > 1) == is_split
+
+    def test_every_bracket_that_is_too_long_has_one_item_per_line(self) -> None:
+        cues: list[animations.Cue] = [
+            animations.SlideIn("box", direction=Direction.DOWN, distance=300),
+            animations.FadeIn("another-box"),
+        ]
+        slide = Slide("diagram", zones={"media": Image("photo.jpg")}, animations=cues)
+        deck = Deck(slides=[slide])
+
+        assert "\n".join(lay_out(_render(deck).node, "")) + "\n" == textwrap.dedent(
             """\
-            return Deck(
-                slides=[Slide("a"), Slide("b")],
-                transition=transitions.Crossfade(),
-                title="A talk with a title long enough to split the deck",
+            Deck(
+                slides=[
+                    Slide(
+                        "diagram",
+                        zones={"media": Image("photo.jpg")},
+                        animations=[
+                            animations.SlideIn("box", direction=Direction.DOWN, distance=300),
+                            animations.FadeIn("another-box"),
+                        ],
+                    ),
+                ],
             )
             """
         )
 
-    def test_a_list_that_is_split_has_one_item_per_line(self) -> None:
-        cues: list[animations.Cue] = [
-            animations.FadeIn("the-first-box"),
-            animations.FadeIn("another-box"),
-        ]
+    def test_a_multi_line_string_keeps_its_lines(self) -> None:
+        slide = Slide("a", md="# Title\n\nBody\n")
 
-        assert _source(Deck(slides=[Slide("diagram", animations=cues)])) == (
-            textwrap.dedent(
-                """\
-                return Deck(
-                    slides=[
-                        Slide(
-                            "diagram",
-                            animations=[
-                                animations.FadeIn("the-first-box"),
-                                animations.FadeIn("another-box"),
-                            ],
-                        )
-                    ]
-                )
-                """
-            )
-        )
-
-    def test_a_multi_line_string_stays_inside_its_call(self) -> None:
-        deck = Deck(slides=[Slide("a", md="# Title\n\nBody\n")])
-
-        assert _source(deck) == (
-            "return Deck(\n"
-            "    slides=[\n"
-            "        Slide(\n"
-            '            "a",\n'
-            '            md="""\\\n'
-            "# Title\n"
-            "\n"
-            "Body\n"
-            '""",\n'
-            "        )\n"
-            "    ]\n"
-            ")\n"
+        assert "\n".join(lay_out(value_code(slide).node, "    ")) == (
+            '    Slide(\n        "a",\n        md="""\\\n# Title\n\nBody\n""",\n    )'
         )
 
 
@@ -155,14 +113,9 @@ class TestValues:
             transition=transitions.Cut(duration=0.0),
         )
 
-        assert _source(Deck(slides=[slide])) == textwrap.dedent(
-            """\
-            return Deck(
-                slides=[
-                    Slide("a", animations=[animations.SlideIn("x")], transition=transitions.Cut())
-                ]
-            )
-            """
+        assert _source(Deck(slides=[slide])) == (
+            'Deck(slides=[Slide("a", animations=[animations.SlideIn("x")], '
+            + "transition=transitions.Cut())])"
         )
 
     def test_imports_are_what_the_source_names(self) -> None:
@@ -233,15 +186,15 @@ class TestSpelling:
         Flip.__module__ = DECK_MODULE
         Flip.__qualname__ = "Flip"
 
-        rendered = render_value(Deck(transition=Flip(axis="vertical")))
+        code = value_code(Deck(transition=Flip(axis="vertical")))
 
-        assert rendered.lines == ['Deck(transition=Flip(axis="vertical"))']
-        assert rendered.imports == {Import("inkflow", "Deck")}
+        assert on_one_line(code.node) == 'Deck(transition=Flip(axis="vertical"))'
+        assert code.imports == {Import("inkflow", "Deck")}
 
     def test_a_class_from_another_package_is_imported_from_its_module(self) -> None:
-        rendered = _render(Deck(transition=External()))
+        code = _render(Deck(transition=External()))
 
-        assert Import(__name__, "External") in rendered.imports
+        assert Import(__name__, "External") in code.imports
 
     def test_a_class_without_a_name_to_import_is_refused(self) -> None:
         @dataclasses.dataclass
@@ -249,17 +202,17 @@ class TestSpelling:
             pass
 
         with pytest.raises(WriteError, match="Warp"):
-            _ = render_value(Deck(transition=Warp()))
+            _ = value_code(Deck(transition=Warp()))
 
     def test_a_number_python_cannot_write_is_refused(self) -> None:
         with pytest.raises(WriteError, match="inf"):
-            _ = render_value(Deck(transition=transitions.Fade(float("inf"))))
+            _ = value_code(Deck(transition=transitions.Fade(float("inf"))))
 
     def test_a_theme_with_state_is_refused(self) -> None:
         theme = Theme()
         vars(theme)["accent"] = "red"
         with pytest.raises(WriteError, match="in the class body"):
-            _ = render_value(Deck(theme=theme))
+            _ = value_code(Deck(theme=theme))
 
     def test_a_value_that_cannot_be_compared_is_refused(self) -> None:
         with pytest.raises(WriteError, match="object value"):
@@ -281,17 +234,6 @@ def _module(tmp_path: Path, source: str) -> DeckModule:
 def _rewrite(module: DeckModule, changes: Sequence[Edit]) -> DeckModule:
     _ = module.path.write_bytes(module.with_edits(changes).encode())
     return DeckModule.load(module.path)
-
-
-def _ruff(command: list[str], source: str) -> str:
-    # Bytes, not text=True: text mode would encode in the locale's codec on Windows.
-    result = subprocess.run(
-        [sys.executable, "-m", "ruff", *command, "--stdin-filename", "deck.py", "-"],
-        input=source.encode("utf-8"),
-        capture_output=True,
-        check=True,
-    )
-    return result.stdout.decode("utf-8")
 
 
 _PLAIN = '''\
@@ -419,20 +361,19 @@ class TestWithEdits:
 
         names.remove(first)
         assert [slide.name for slide in edited.deck.slides] == names
-        assert _ruff(["format"], edited.source) == edited.source
-        _ = _ruff(["check", "--select", "E,F,I"], edited.source)
         assert _rewrite(edited, []).source == original
 
-    def test_a_long_edit_is_split_like_ruff_does(self, tmp_path: Path) -> None:
+    def test_a_long_edit_has_one_argument_per_line(self, tmp_path: Path) -> None:
         name = "a-slide-with-a-rather-long-name-to-fill-the-line"
-        source = _PLAIN.replace(
-            "return Deck(slides=[Slide(name) for name in SLIDES])", "return Deck()"
-        )
-        edited = _rewrite(
-            _module(tmp_path, source), [edits.Move(name, after=f"{name}-2")]
+
+        written = _module(tmp_path, _PLAIN).with_edits(
+            [edits.Move(name, after=f"{name}-2")]
         )
 
-        assert _ruff(["format"], edited.source) == edited.source
+        assert (
+            f'    edits.Move(\n        "{name}",\n        after="{name}-2",\n    ),\n'
+            in written
+        )
 
     def test_an_edit_class_of_the_author_can_be_written(self, tmp_path: Path) -> None:
         source = """\
@@ -727,6 +668,10 @@ class TestImports:
                 "from inkflow import Deck, Slide, Theme, edits",
             ),
             (
+                "from inkflow import Slide, Deck",
+                "from inkflow import Slide, Deck, edits",
+            ),
+            (
                 "import inkflow\nfrom inkflow.manifest import Deck, Slide",
                 "import inkflow\nfrom inkflow.manifest import Deck, Slide\n"
                 + "from inkflow import edits",
@@ -755,7 +700,7 @@ class TestImports:
 
         edited = _rewrite(module, _EDITS)
 
-        head, _, _ = edited.source.partition("\n\n# Changes")
+        head, _, _ = edited.source.partition("\n\n\n# Changes")
         assert head == after
         if "edits" not in before:
             assert _rewrite(edited, []).source == module.source
