@@ -135,6 +135,7 @@ class SlideOutline:
     """The notes the slide uses, whether written or found by its name."""
     transition: ValueOutline | None
     overlays: list[str] | None
+    font_size: int | None
     zones: ZonesOutline | None
     """``None`` when the slide's SVG could not be composed (see ``errors``)."""
     cues: list[CueOutline]
@@ -153,6 +154,8 @@ class DeckOutline:
     mode: str
     transition: ValueOutline | None
     overlays: list[str] | None
+    font_size: int | None
+    embed_fonts: bool
     slides: list[SlideOutline]
 
     def to_json(self) -> dict[str, object]:
@@ -188,6 +191,8 @@ def build_outline(deck: Deck, project_dir: Path, deck_path: Path) -> DeckOutline
         mode=deck.effective_mode,
         transition=_value_outline(deck.transition),
         overlays=_overlay_srcs(deck.overlays),
+        font_size=deck.font_size,
+        embed_fonts=deck.embed_fonts,
         slides=slides,
     )
 
@@ -242,6 +247,7 @@ class _SlideOutliner:
             notes=notes,
             transition=_value_outline(slide.transition),
             overlays=_overlay_srcs(slide.overlays),
+            font_size=slide.font_size,
             zones=zones,
             cues=[self._cue_outline(cue) for cue in slide.animations],
             defined_at=self._span(source_location(slide)),

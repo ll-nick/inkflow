@@ -38,7 +38,7 @@ _DECK_PY = textwrap.dedent("""\
 
     def main():
         return Deck(
-            title="Outline test",
+            title="Outline test", font_size=30, embed_fonts=False,
             slides=[
                 Slide(
                     "intro",
@@ -47,7 +47,7 @@ _DECK_PY = textwrap.dedent("""\
                     transition=transitions.Push(),
                     animations=[FadeIn("box"), Frame()],
                 ),
-                Slide("later", svg="content", visible=False, notes="hi"),
+                Slide("later", svg="content", visible=False, notes="hi", font_size=20),
                 Slide("missing"),
             ],
         )
@@ -93,6 +93,8 @@ class TestDeckLevel:
         assert outline.mode == "dark"
         assert outline.transition is None
         assert outline.overlays is None
+        assert outline.font_size == 30
+        assert outline.embed_fonts is False
 
     def test_json_round_trips(self, outline: DeckOutline) -> None:
         document = outline.to_json()
@@ -110,6 +112,10 @@ class TestVisibleSlide:
         assert slide.path == "slides/zoned.svg"
         assert slide.parents == []
         assert slide.errors == []
+
+    def test_font_size_is_none_when_inherited(self, outline: DeckOutline) -> None:
+        assert _slide(outline, 0).font_size is None
+        assert _slide(outline, 1).font_size == 20
 
     def test_zones_exclude_numbering_and_report_fill(
         self, outline: DeckOutline
