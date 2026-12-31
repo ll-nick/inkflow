@@ -205,37 +205,15 @@ class TestMerged:
         expected = _in_main('Slide("b"),\n').replace("\n", newline)
         assert draft.text == "\ufeff" + expected
 
-    def test_an_import_that_only_the_removed_slide_used_goes(
+    def test_an_import_that_only_the_removed_slide_used_stays(
         self, tmp_path: Path
     ) -> None:
-        source = _in_main(
-            'Slide("a", svg=Path("a.svg"), transition=transitions.Cut()),\n'
-            + 'Slide("b"),\n'
-        ).replace("Deck, Slide", "Deck, Slide, transitions", 1)
-        source = "from pathlib import Path\n\n" + source
+        removed = 'Slide("a", svg=Path("a.svg")),\n'
+        source = "from pathlib import Path\n\n" + _in_main(f'{removed}Slide("b"),\n')
 
         draft = _draft(_load(tmp_path, source)).merged(edits.Remove("a"))
 
-        assert draft.module.source == _in_main('Slide("b"),\n')
-
-    def test_a_deck_that_imports_the_whole_package(self, tmp_path: Path) -> None:
-        def source(slides: str, path_import: str = "") -> str:
-            return (
-                path_import
-                + "import inkflow\n\n\n"
-                + "def main() -> inkflow.Deck:\n"
-                + "    return inkflow.Deck(\n        slides=[\n"
-                + textwrap.indent(slides, " " * 12)
-                + "        ],\n    )\n"
-            )
-
-        before = source(
-            'inkflow.Slide("a", svg=Path("a.svg")),\ninkflow.Slide("b"),\n',
-            "from pathlib import Path\n\n",
-        )
-        draft = _draft(_load(tmp_path, before)).merged(edits.Remove("a"))
-
-        assert draft.module.source == source('inkflow.Slide("b"),\n')
+        assert draft.module.source == source.replace(f"            {removed}", "")
 
     @pytest.mark.parametrize("comment", ["# two", "               # two"])
     def test_a_comment_with_another_indentation_stays(
@@ -270,9 +248,7 @@ class TestMerged:
             (on_one_line, _one_line("[]")),
             (on_its_own, _in_main("")),
         ):
-            assert draft.merged(edits.Remove("a")).module.source == expected.replace(
-                "Deck, Slide", "Deck"
-            )
+            assert draft.merged(edits.Remove("a")).module.source == expected
 
     def test_a_one_line_list_without_spaces(self, tmp_path: Path) -> None:
         source = _one_line("[Slide('a'),Slide('b'),Slide('c'),]")
@@ -805,7 +781,7 @@ class TestPending:
         assert _names(draft.module.deck) == names == ["a", "new", *"bcxy"]
         assert draft.text == _MIXED.replace(
             'Slide("a"),\n', 'Slide("a"),\n            Slide("new"),\n'
-        )
+        ).replace("Deck, Slide", "Deck, Slide, edits", 1)
 
     @pytest.mark.parametrize(
         "pending",

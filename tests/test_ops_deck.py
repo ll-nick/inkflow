@@ -24,6 +24,8 @@ def main() -> Deck:
     )
 """
 
+_IMPORTING_EDITS = _CODE.replace("Deck, Slide\n", "Deck, Slide, edits\n", 1)
+
 
 @pytest.fixture(autouse=True)
 def deck_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
@@ -55,7 +57,7 @@ def test_the_list_goes_when_every_edit_merges(deck_file: Path) -> None:
     output = _merge()
 
     assert "2 of 2 edits merged into the code" in output
-    assert deck_file.read_text(encoding="utf-8") == _CODE.replace(
+    assert deck_file.read_text(encoding="utf-8") == _IMPORTING_EDITS.replace(
         '            Slide("a"),\n            # About b.\n            Slide("b"),\n'
         + '            Slide("c"),\n',
         '            # About b.\n            Slide("b"),\n            Slide("a"),\n',
@@ -118,7 +120,7 @@ def test_edits_of_a_slide_that_is_gone_are_dropped(deck_file: Path) -> None:
     output = _merge()
 
     assert "older edits dropped because the slide is gone: gone" in output
-    assert deck_file.read_text(encoding="utf-8") == _CODE
+    assert deck_file.read_text(encoding="utf-8") == _IMPORTING_EDITS
 
 
 def test_a_deck_without_edits(deck_file: Path) -> None:

@@ -31,6 +31,7 @@ from inkflow.deck_writer import (
     Import,
     ValueCode,
     WriteError,
+    add_imports,
     structure,
     value_code,
 )
@@ -316,6 +317,11 @@ class TestLoad:
             _ = _module(tmp_path, "x = 1\n")
 
 
+def _importing_edits(source: str) -> str:
+    """``source`` after its edits have come and gone. Their import stays."""
+    return add_imports(source, frozenset({Import("inkflow", "edits")}))
+
+
 class TestWithEdits:
     def test_the_first_edit_adds_the_list_and_the_decorator(
         self, tmp_path: Path
@@ -342,13 +348,13 @@ class TestWithEdits:
     def test_without_edits_the_list_and_the_decorator_go(self, tmp_path: Path) -> None:
         module = _module(tmp_path, _EDITED)
 
-        assert module.with_edits([]) == textwrap.dedent(_PLAIN)
+        assert module.with_edits([]) == _importing_edits(textwrap.dedent(_PLAIN))
 
     def test_a_deck_without_edits_stays_as_it_is(self, tmp_path: Path) -> None:
         assert _module(tmp_path, _PLAIN).with_edits([]) == textwrap.dedent(_PLAIN)
 
     @pytest.mark.parametrize("path", _DECKS, ids=[path.stem for path in _DECKS])
-    def test_edits_of_every_deck_come_and_go_without_a_trace(
+    def test_edits_of_every_deck_leave_only_their_import(
         self, path: Path, tmp_path: Path
     ) -> None:
         original = path.read_text(encoding="utf-8")
@@ -361,7 +367,7 @@ class TestWithEdits:
 
         names.remove(first)
         assert [slide.name for slide in edited.deck.slides] == names
-        assert _rewrite(edited, []).source == original
+        assert _rewrite(edited, []).source == _importing_edits(original)
 
     def test_a_long_edit_has_one_argument_per_line(self, tmp_path: Path) -> None:
         name = "a-slide-with-a-rather-long-name-to-fill-the-line"
@@ -422,7 +428,7 @@ class TestWithEdits:
         edited = _rewrite(_module(tmp_path, source), _EDITS)
 
         assert edited.module.__dict__["TEXT"] == "\n# heading"
-        assert _rewrite(edited, []).source == source
+        assert _rewrite(edited, []).source == _importing_edits(source)
 
     def test_a_comment_of_the_author_above_the_list_stays(self, tmp_path: Path) -> None:
         source = textwrap.dedent(_EDITED).replace(EDITS_COMMENT, "# My own words.")
@@ -449,7 +455,7 @@ class TestWithEdits:
 
         assert "@edits.apply(EDITS)\n@with_end\ndef main" in edited.source
         assert [slide.name for slide in edited.deck.slides] == ["end", "a"]
-        assert _rewrite(edited, []).source == textwrap.dedent(source)
+        assert _rewrite(edited, []).source == _importing_edits(textwrap.dedent(source))
 
     def test_a_list_with_a_type_annotation_is_found(self, tmp_path: Path) -> None:
         source = textwrap.dedent(_EDITED).replace(
@@ -603,7 +609,8 @@ class TestFileForms:
         edited = _rewrite(DeckModule.load(path), _EDITS)
 
         assert edited.content == as_file(_EDITED)
-        assert edited.with_edits([]).encode() == as_file(_PLAIN)
+        without = _importing_edits(textwrap.dedent(_PLAIN))
+        assert edited.with_edits([]).encode() == as_file(without)
 
     def test_mixed_line_endings_become_those_of_the_first_line(
         self, tmp_path: Path
@@ -642,7 +649,7 @@ class TestFileForms:
         edited = _rewrite(_module(tmp_path, header + main), _EDITS)
 
         assert edited.source.startswith(header + "from inkflow import edits\n")
-        assert _rewrite(edited, []).source == header + main
+        assert _rewrite(edited, []).source == _importing_edits(header + main)
 
 
 class TestImports:
@@ -702,8 +709,7 @@ class TestImports:
 
         head, _, _ = edited.source.partition("\n\n\n# Changes")
         assert head == after
-        if "edits" not in before:
-            assert _rewrite(edited, []).source == module.source
+        assert _rewrite(edited, []).source == f"{after}\n\n\n{main}"
 
     @pytest.mark.parametrize("late", ["import os", "from inkflow import Theme"])
     def test_an_import_below_main_is_left_alone(
@@ -729,32 +735,3 @@ class TestImports:
 
         assert edited.module.__doc__ == "My talk."
         assert edited.source.startswith('"""My talk."""\nfrom inkflow import edits\n')
-
-    @pytest.mark.parametrize(
-        ("line", "expected"),
-        [
-            ("def f(e: 'edits.Edit'): ...", "from inkflow import Deck, edits\n"),
-            ("X = 1", "from inkflow import Deck\n"),
-        ],
-    )
-    def test_a_name_in_a_string_counts_only_outside_main(
-        self, tmp_path: Path, line: str, expected: str
-    ) -> None:
-        source = (
-            f"from inkflow import Deck\n\n{line}\n\n\n"
-            + 'def main():\n    return Deck(title="My edits")\n'
-        )
-        edited = _rewrite(_module(tmp_path, source), _EDITS)
-
-        assert edited.with_edits([]).startswith(expected)
-
-    def test_edits_stays_imported_where_the_author_uses_it(
-        self, tmp_path: Path
-    ) -> None:
-        source = textwrap.dedent(_EDITED).replace(
-            'SLIDES = "abc"', 'SLIDES = "abc"\nMINE = edits.Move'
-        )
-
-        written = _module(tmp_path, source).with_edits([])
-
-        assert "from inkflow import Deck, Slide, edits\n" in written

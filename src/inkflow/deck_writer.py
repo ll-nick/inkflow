@@ -4,8 +4,8 @@ What a command cannot change in the code itself (see `inkflow.deck_merging`) goe
 an ``EDITS`` list above ``main()``, which a decorator applies to the deck that
 ``main()`` returns (see `inkflow.edits`). Inkflow owns that list, its comment and the
 decorator: it adds them with the first edit and removes them with the last. Of
-everything else in the file only the imports change, and mixed line endings become
-those of the first line.
+everything else in the file nothing changes, except that missing imports are added and
+mixed line endings become those of the first line.
 
 Values have one fixed spelling per class, so writing the same edits twice gives the same
 text. The layout is only meant to be readable: formatting is up to the author.
@@ -59,7 +59,6 @@ __all__ = [
     "ValueCode",
     "WriteError",
     "add_imports",
-    "drop_unused_imports",
     "structure",
     "value_code",
 ]
@@ -394,41 +393,16 @@ def _import_lines(module: str, names: Sequence[str]) -> list[str]:
     ]
 
 
-def _is_rewritable(statement: ast.stmt, module: str, source: str) -> bool:
-    """A ``from <module> import ...`` that can be written anew without losing an alias,
+def _is_extendable(statement: ast.stmt, source: str) -> bool:
+    """A ``from inkflow import ...`` that can be written anew without losing an alias,
     a star or a comment."""
     return (
         isinstance(statement, ast.ImportFrom)
-        and statement.module == module
+        and statement.module == "inkflow"
         and statement.level == 0
         and all(alias.asname is None and alias.name != "*" for alias in statement.names)
         and "#" not in cast("str", ast.get_source_segment(source, statement))
     )
-
-
-def _names_in_use(tree: ast.Module) -> set[str]:
-    """Every name the module mentions, also inside a string outside the body of
-    ``main()``, which can be a quoted annotation or an entry of ``__all__``."""
-    not_names = {
-        id(node)
-        for statement in _main_function(tree).body
-        for node in ast.walk(statement)
-    }
-    # A docstring only talks about names.
-    not_names |= {
-        id(node.value) for node in ast.walk(tree) if isinstance(node, ast.Expr)
-    }
-    used: set[str] = set()
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Name):
-            used.add(node.id)
-        elif (
-            isinstance(node, ast.Constant)
-            and isinstance(node.value, str)
-            and id(node) not in not_names
-        ):
-            used.update(re.findall(r"\w+", node.value))
-    return used
 
 
 def _bound_names(statement: ast.Import | ast.ImportFrom) -> set[str]:
@@ -453,21 +427,15 @@ def _replace_statement(lines: list[str], statement: ast.stmt, new: str) -> list[
     if not new:
         if before or after.strip():
             return lines
-        # Alone between blank lines, it would leave two of them.
-        if (not start or not lines[start - 1].strip()) and not "".join(
-            lines[end : end + 1]
-        ).strip():
-            end += 1
         return [*lines[:start], *lines[end:]]
     replaced = split_lines(before + new + after)
     return [*lines[:start], *replaced, *lines[end:]]
 
 
-def _with_imports(source: str, needed: frozenset[Import], unused: set[str]) -> str:
-    """``source`` importing what ``needed`` names, without the names in ``unused``.
-
-    Only names that a slide is written with are taken out: those of inkflow, and `Path`.
-    """
+def add_imports(source: str, needed: frozenset[Import]) -> str:
+    """``source`` importing what ``needed`` names."""
+    if not needed:
+        return source
     tree = ast.parse(source)
     # The names are used above main(), so an import below it comes too late.
     above_main = tree.body[: tree.body.index(_main_function(tree))]
@@ -475,12 +443,7 @@ def _with_imports(source: str, needed: frozenset[Import], unused: set[str]) -> s
     extendable = [
         cast("ast.ImportFrom", statement)
         for statement in above_main
-        if _is_rewritable(statement, "inkflow", source)
-    ]
-    path_imports = [
-        cast("ast.ImportFrom", statement)
-        for statement in above_main
-        if _is_rewritable(statement, "pathlib", source)
+        if _is_extendable(statement, source)
     ]
     bound: set[str] = set()
     header = itertools.takewhile(lambda line: line.startswith("#"), lines)
@@ -513,30 +476,12 @@ def _with_imports(source: str, needed: frozenset[Import], unused: set[str]) -> s
         added = [*_import_lines("inkflow", missing_names), *added]
     # From the bottom up, so that line numbers above a change stay right.
     lines[insert_at:insert_at] = added
-    for statement in sorted(
-        [*extendable, *path_imports], key=lambda item: item.lineno, reverse=True
-    ):
-        module = cast("str", statement.module)
-        imported = [alias.name for alias in statement.names]
-        dropped = unused if module == "inkflow" else unused & {"Path"}
-        names = [name for name in imported if name not in dropped]
-        if extendable and statement is extendable[0]:
-            names += missing_names
-        if names != imported:
-            new = "".join(_import_lines(module, names)).rstrip("\n") if names else ""
-            lines = _replace_statement(lines, statement, new)
+    if missing_names and extendable:
+        statement = extendable[0]
+        names = [*(alias.name for alias in statement.names), *missing_names]
+        new = "".join(_import_lines("inkflow", names)).rstrip("\n")
+        lines = _replace_statement(lines, statement, new)
     return "".join(lines)
-
-
-def add_imports(source: str, needed: frozenset[Import]) -> str:
-    """``source`` importing what ``needed`` names."""
-    return _with_imports(source, needed, set()) if needed else source
-
-
-def drop_unused_imports(source: str, previous: str) -> str:
-    """``source`` without the imported names that only ``previous`` still used."""
-    unused = _names_in_use(ast.parse(previous)) - _names_in_use(ast.parse(source))
-    return _with_imports(source, frozenset(), unused) if unused else source
 
 
 def _edits_code(edits: Sequence[Edit]) -> tuple[list[str], frozenset[Import]]:
@@ -714,18 +659,13 @@ class DeckModule:
         statement_lines, imports = _edits_code(edits)
         needed = imports | {Import("inkflow", "edits")}
         if not self._has_edits:
-            return _with_edits_added(
-                _with_imports(source, needed, set()), statement_lines
-            )
-        if edits:
-            statement = _edits_statement(ast.parse(source))
-            text = "\n".join(statement_lines)
-            written = "".join(_replace_statement(split_lines(source), statement, text))
-        else:
-            written = _with_edits_removed(source)
-            needed = frozenset[Import]()
-        unused = _names_in_use(ast.parse(source)) - _names_in_use(ast.parse(written))
-        return _with_imports(written, needed, unused)
+            return _with_edits_added(add_imports(source, needed), statement_lines)
+        if not edits:
+            return _with_edits_removed(source)
+        statement = _edits_statement(ast.parse(source))
+        text = "\n".join(statement_lines)
+        written = "".join(_replace_statement(split_lines(source), statement, text))
+        return add_imports(written, needed)
 
     def _check(self, written: str, edits: Sequence[Edit]) -> None:
         """Refuse a source whose ``main`` does not apply exactly ``edits``.

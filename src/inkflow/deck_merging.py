@@ -25,7 +25,6 @@ from inkflow.deck_writer import (
     ValueCode,
     WriteError,
     add_imports,
-    drop_unused_imports,
     structure,
     value_code,
 )
@@ -123,7 +122,6 @@ class DeckDraft:
                 else:
                     change = _SlideList.holding(edit, self.module)
                 changed = add_imports(change.with_edit(source), change.imports)
-                changed = drop_unused_imports(changed, source)
                 module = self.module.rewritten(changed, kept)
         except SyntaxError as exc:
             raise MergeError("the changed code is not valid Python") from exc
