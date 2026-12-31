@@ -29,12 +29,12 @@ from inkflow.ops.registry import (
 )
 from inkflow.ops.settings import (
     changed_settings,
+    checked_overlays,
     listed_settings,
-    parse_overlays,
-    parse_transition,
+    make_transition,
     with_preview_hint,
 )
-from inkflow.outline import DeckOutline, build_outline
+from inkflow.outline import DeckOutline, ValueOutline, build_outline
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -90,11 +90,11 @@ class DeckSetRequest:
     title: str | None = field(
         default=None, metadata=described("Title of the presentation.", "TEXT")
     )
-    transition: str | None = field(
+    transition: ValueOutline | None = field(
         default=None,
         metadata=described("Transition between slides.", "'TYPE KEY=VALUE...'"),
     )
-    overlays: str | None = field(
+    overlays: tuple[str, ...] | None = field(
         default=None,
         metadata=described(
             "Overlays on every slide, '' for none.", "'OVERLAY|PATH...'"
@@ -134,10 +134,10 @@ def set(request: DeckSetRequest, context: OpContext) -> ChangeSet:
         "title": request.title,
         "transition": None
         if request.transition is None
-        else parse_transition(request.transition, module),
+        else make_transition(request.transition, module),
         "overlays": None
         if request.overlays is None
-        else parse_overlays(request.overlays, module.path.parent, context),
+        else checked_overlays(request.overlays, module.path.parent, context),
         "mode": request.mode,
         "font_size": request.font_size,
         "embed_fonts": request.embed_fonts,

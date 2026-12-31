@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import dataclasses
+import json
 from enum import StrEnum
 from pathlib import Path
+from typing import cast
 
 import pytest
 from click.testing import CliRunner
@@ -13,8 +15,11 @@ from inkflow import ColorMode, Direction, Easing, edits, transitions
 from inkflow.cli import main
 from inkflow.deck_writer import DeckModule
 from inkflow.manifest import Deck, Slide
-from inkflow.ops.deck import DeckSetRequest, DeckSetting
+from inkflow.ops import OpContext, OpError
+from inkflow.ops.deck import DeckSetRequest, DeckSetting, DeckShowRequest, show
 from inkflow.ops.slide import SlideSetRequest, SlideSetting
+from inkflow.ops.slide import set as set_slide
+from inkflow.outline import JsonValue, ValueOutline
 
 _SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080"/>\n'
 _DECK = """\
@@ -418,3 +423,109 @@ class TestTransition:
     )
     def test_refused_texts(self, text: str, message: str) -> None:
         assert message in _refused("deck", "set", "--transition", text)
+
+
+def test_the_deck_can_have_no_overlays() -> None:
+    _ = _run("deck", "set", "--overlays", "footer")
+    _ = _run("deck", "set", "--overlays", "")
+    assert _deck().overlays == []
+
+
+class TestRequests:
+    """What only a request can say, not the text on the command line."""
+
+    @pytest.mark.parametrize(
+        "code",
+        [
+            "Push(0.8, Direction.RIGHT, easing=Easing.EASE_IN)",
+            "Cut(easing=Easing.cubic_bezier(0.1, 0, 1, 1))",
+            "Zoom(amount=0.2)",
+            """Fade(color="it's \\"red\\"")""",
+            "Glow(label=None, turns=2, is_soft=False, side=Side.RIGHT)",
+        ],
+    )
+    def test_deck_show_prints_what_the_ops_take(self, code: str, project: Path) -> None:
+        _write("chrome/logo.svg", _SVG)
+        _write("logo.svg", _SVG)
+        _write(
+            "deck.py",
+            f"""\
+from dataclasses import dataclass, field
+from enum import Enum
+from pathlib import Path
+
+from inkflow import Deck, Direction, Easing, Overlay, Slide
+from inkflow.transitions import Cut, Fade, Push, Transition, Zoom
+
+
+class Side(Enum):
+    LEFT = "left"
+    RIGHT = "right"
+
+
+@dataclass
+class Glow(Transition):
+    label: str | None = "x"
+    turns: int = 1
+    is_soft: bool = True
+    side: Side = Side.LEFT
+    computed: int = field(init=False, default=3)
+
+
+def main():
+    paths = [Path("chrome/logo.svg"), Path("logo.svg")]
+    a = Slide("a", Path("logo.svg"), transition={code}, overlays=["footer", *paths])
+    wrapped = Slide("c", "content", overlays=[Overlay(Path("logo.svg"))])
+    return Deck([a, Slide("b"), wrapped])
+""",
+        )
+        module = DeckModule.load(project / "deck.py")
+        context = OpContext(module.deck, project, module)
+        outline = cast(
+            "dict[str, list[dict[str, object]]]",
+            json.loads(json.dumps(show(DeckShowRequest(), context).to_json())),
+        )
+        shown, _, wrapped = outline["slides"]
+        assert wrapped["overlays"] == ["./logo.svg"]
+        transition = cast("dict[str, object]", shown["transition"])
+
+        request = SlideSetRequest(
+            "b",
+            svg=cast("str", shown["svg"]),
+            transition=ValueOutline(
+                cast("str", transition["type"]),
+                cast("dict[str, JsonValue]", transition["fields"]),
+            ),
+            overlays=tuple(cast("list[str]", shown["overlays"])),
+        )
+        set_slide(request, context).apply()
+
+        a, b, _ = _deck().slides
+        assert b == dataclasses.replace(a, name="b")
+
+    def test_values_of_json_types(self, project: Path) -> None:
+        self._set_spin(project, {"turns": 2, "clockwise": False})
+        assert 'Slide("a", transition=Spin(turns=2, clockwise=False)),' in _source()
+
+    @pytest.mark.parametrize(
+        ("name", "value"),
+        [
+            ("turns", None),
+            ("turns", True),
+            ("turns", 1.5),
+            ("clockwise", 1),
+            ("easing", 1),
+            ("duration", ["1"]),
+        ],
+    )
+    def test_values_of_wrong_json_types(
+        self, name: str, value: object, project: Path
+    ) -> None:
+        with pytest.raises(OpError, match=f"^{name} cannot be "):
+            self._set_spin(project, {name: cast("JsonValue", value)})
+        assert _source() == _DECK
+
+    def _set_spin(self, project: Path, fields: dict[str, JsonValue]) -> None:
+        module = DeckModule.load(project / "deck.py")
+        request = SlideSetRequest("a", transition=ValueOutline("Spin", fields))
+        set_slide(request, OpContext(module.deck, project, module)).apply()

@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, ClassVar
 
 import pytest
 
-from inkflow.parameters import read_parameters, split_parameters
+from inkflow.parameters import coerce_value, read_parameters, split_parameters
 from inkflow.zones import parse_markdown_zones
 
 if TYPE_CHECKING:
@@ -68,7 +68,8 @@ def test_a_long_line_that_is_no_marker_is_read_fast(value: str) -> None:
 
 
 def test_values_get_the_type_of_their_field() -> None:
-    read = read_parameters(Lamp, {"watts": "40", "is_on": "ON", "note": "40"})
+    texts = {"watts": "40", "is_on": "ON", "note": "40"}
+    read = read_parameters(Lamp, texts, coerce_value)
 
     assert read.values == {"watts": 40, "is_on": True, "note": "40"}
     assert read.problems == []
@@ -77,7 +78,7 @@ def test_values_get_the_type_of_their_field() -> None:
 def test_problems_leave_the_other_values() -> None:
     texts = {"kind": "x", "made": "1", "watts": "x", "is_on": "maybe", "note": "n"}
 
-    read = read_parameters(Lamp, texts)
+    read = read_parameters(Lamp, texts, coerce_value)
 
     assert read.values == {"note": "n"}
     assert read.problems == [
@@ -89,7 +90,7 @@ def test_problems_leave_the_other_values() -> None:
 
 
 def test_types_that_only_a_type_checker_knows() -> None:
-    read = read_parameters(Priced, {"price": "1"})
+    read = read_parameters(Priced, {"price": "1"}, coerce_value)
 
     assert read.values == {}
     assert "the types of Priced cannot be read" in read.problems[0]

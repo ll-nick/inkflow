@@ -4,7 +4,9 @@ A request field without a default becomes a positional argument, one with a
 default a ``--kebab-case`` option (a flag for ``bool``, ``--x/--no-x`` when it
 defaults to True or None; a choice of values for a `StrEnum`); a ``tuple[X, ...]``
 field is a variadic argument, required unless it defaults to ``()``, but a tuple of a
-`StrEnum` is an option that can be repeated. Every command gets
+`StrEnum` is an option that can be repeated, and one that defaults to None an option
+with the items in one text. A `ValueOutline` is an option in the grammar of the
+Markdown reveals. Every command gets
 ``--json`` and the deck options its `DeckUse` calls for; writes also get
 ``--dry-run``, ``--check`` and ``--diff``. A read op prints its output's ``render()``
 on stdout, a plain ``str`` verbatim (file contents such as a palette or an SVG must
@@ -14,6 +16,7 @@ survive byte for byte, which Rich's tab expansion and wrapping would not allow).
 from __future__ import annotations
 
 import json
+import shlex
 import types
 from collections.abc import Callable, Sequence
 from dataclasses import MISSING, Field, fields
@@ -29,6 +32,7 @@ from typing import (
 )
 
 import click
+from typing_extensions import override
 
 from inkflow.cli._common import (
     Project,
@@ -46,7 +50,8 @@ from inkflow.ops.registry import (
     RegisteredOp,
     registered_ops,
 )
-from inkflow.outline import API_VERSION
+from inkflow.outline import API_VERSION, ValueOutline
+from inkflow.parameters import split_parameters
 from inkflow.text import split_lines
 
 if TYPE_CHECKING:
@@ -54,10 +59,51 @@ if TYPE_CHECKING:
 
 __all__ = ["command_group"]
 
+
+class _ValueText(click.ParamType[object]):
+    """A value written like a reveal in Markdown: its type, then ``key=value``.
+    The type can also be a ``type=``, as it is there."""
+
+    name: str = "value"
+
+    @override
+    def convert(
+        self, value: object, param: click.Parameter | None, ctx: click.Context | None
+    ) -> object:
+        words = split_parameters(cast("str", value))
+        type_name = words.named.pop("type", None)
+        if type_name is None:
+            type_name = words.bare.pop(0) if words.bare else ""
+        if words.bare:
+            raise click.ClickException(
+                f"{words.bare[0]!r} is not written as key=value. "
+                + "A value with spaces needs quotes around it"
+            )
+        return ValueOutline(type_name, dict(words.named))
+
+
+class _WordList(click.ParamType[object]):
+    """Names and paths separated by spaces. An empty text means none."""
+
+    name: str = "words"
+
+    @override
+    def convert(
+        self, value: object, param: click.Parameter | None, ctx: click.Context | None
+    ) -> object:
+        text = cast("str", value)
+        try:
+            # A path completed on Windows has backslashes, which shlex would drop.
+            return tuple(shlex.split(text.replace("\\", "/")))
+        except ValueError as exc:
+            raise click.ClickException(f"{text!r} cannot be read: {exc}") from exc
+
+
 _CLICK_TYPES: dict[type, click.ParamType[object]] = {
     str: click.STRING,
     int: click.INT,
     Path: click.Path(path_type=Path),
+    ValueOutline: _ValueText(),
 }
 
 _RESERVED = frozenset(
@@ -162,7 +208,9 @@ def _field_param(field: Field[object], annotation: object) -> click.Parameter:
             raise TypeError(f"request field {field.name!r}: an enum needs a default")
         return _enum_option(field, option, enum_type, default, help_text, metavar)
     item = _variadic_item(base)
-    if item is not None:
+    if item is str and has_default and default is None:
+        click_type = _WordList()
+    elif item is not None:
         if has_default and default != ():
             raise TypeError(f"request field {field.name!r}: only () can be a default")
         item_enum = _str_enum(item)
@@ -177,7 +225,8 @@ def _field_param(field: Field[object], annotation: object) -> click.Parameter:
             required=not has_default,
             metavar=metavar,
         )
-    click_type = _click_type(field, base)
+    else:
+        click_type = _click_type(field, base)
     if not has_default:
         return click.Argument([field.name], type=click_type, metavar=metavar)
     return click.Option(

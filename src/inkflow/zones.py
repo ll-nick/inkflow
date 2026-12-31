@@ -20,6 +20,7 @@ from inkflow.parameters import (
     NAME,
     VALUE,
     ReadParameters,
+    coerce_value,
     read_parameters,
     split_parameters,
 )
@@ -177,7 +178,7 @@ def _read_reveal(params: _ParamMap) -> tuple[type[Animation], ReadParameters]:
     type_name = named.pop("type", FadeIn.__name__)
     types = {cls.__name__: cls for cls in _all_animation_subclasses()}
     cls = types.get(type_name, FadeIn)
-    read = read_parameters(cls, named, bound=("element",))
+    read = read_parameters(cls, named, coerce_value, bound=("element",))
     if type_name not in types:
         problem = f"there is no animation {type_name!r}, FadeIn is used"
         read = replace(read, problems=[problem, *read.problems])
@@ -185,7 +186,7 @@ def _read_reveal(params: _ParamMap) -> tuple[type[Animation], ReadParameters]:
 
 
 def _read_zone_params(params: _ParamMap) -> ReadParameters:
-    return read_parameters(TextBox, params, bound=("text",))
+    return read_parameters(TextBox, params, coerce_value, bound=("text",))
 
 
 def marker_problems(parsed: ParsedMarkdown) -> list[str]:
