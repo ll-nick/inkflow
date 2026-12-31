@@ -596,6 +596,32 @@ class TestRequestParams:
         assert isinstance(optional, click.Argument)
         assert (optional.nargs, optional.required) == (-1, False)
 
+    def test_a_flag_that_can_be_left_open(self) -> None:
+        @dataclass(frozen=True)
+        class Switch:
+            visible: bool | None = None
+
+        (visible,) = _request_params(Switch)
+        command = click.Command("x", params=[visible])
+
+        for given, expected in (([], None), (["--visible"], True)):
+            context = command.make_context("x", list(given))
+            assert context.params == {"visible": expected}
+        context = command.make_context("x", ["--no-visible"])
+        assert context.params == {"visible": False}
+
+    def test_a_tuple_of_an_enum_is_an_option_to_repeat(self) -> None:
+        @dataclass(frozen=True)
+        class Repeated:
+            modes: tuple[ColorMode, ...] = ()
+
+        (modes,) = _request_params(Repeated)
+        command = click.Command("x", params=[modes])
+
+        context = command.make_context("x", ["--modes", "dark", "--modes", "light"])
+        assert context.params == {"modes": (ColorMode.DARK, ColorMode.LIGHT)}
+        assert command.make_context("x", []).params == {"modes": ()}
+
     def test_two_variadics_are_refused(self) -> None:
         @dataclass(frozen=True)
         class Two:
