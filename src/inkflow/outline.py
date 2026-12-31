@@ -16,6 +16,10 @@ from pathlib import Path
 from typing import cast
 
 from lxml import etree
+from rich import box
+from rich.console import Group, RenderableType
+from rich.table import Table
+from rich.text import Text
 
 from inkflow.animations import Cue
 from inkflow.assets import AssetRoots, AssetSource
@@ -145,7 +149,6 @@ class SlideOutline:
 
 @dataclass(frozen=True)
 class DeckOutline:
-    api: str
     project_dir: str
     """Absolute; every other path is relative to it when inside it."""
     deck_file: str
@@ -160,6 +163,50 @@ class DeckOutline:
 
     def to_json(self) -> dict[str, object]:
         return asdict(self)
+
+    def render(self) -> RenderableType:
+        header = Text.assemble(
+            (self.title, "bold"),
+            (f"  {self.deck_file} · theme {self.theme} · {self.mode}", "dim"),
+        )
+        table = Table(box=box.ROUNDED, header_style="bold", show_header=True)
+        table.add_column("#", justify="right")
+        table.add_column("NAME", style="bold")
+        table.add_column("SVG")
+        table.add_column("ZONES")
+        table.add_column("CUES", justify="right")
+        table.add_column("DEFINED", style="dim")
+        for slide in self.slides:
+            location = slide.defined_at
+            table.add_row(
+                Text(str(slide.number)) if slide.number else Text("hidden", "dim"),
+                Text(slide.name),
+                Text(slide.svg or slide.path or ""),
+                _zones_cell(slide.zones),
+                Text(str(len(slide.cues)) if slide.cues else ""),
+                Text(f"{location.path}:{location.line}" if location else ""),
+                style="dim" if not slide.visible else None,
+            )
+        errors = [
+            Text.assemble(("error", "bold red"), f"  {slide.name}  ", (error, "red"))
+            for slide in self.slides
+            for error in slide.errors
+        ]
+        return Group(header, table, *errors)
+
+
+def _zones_cell(zones: ZonesOutline | None) -> Text:
+    if zones is None:
+        return Text("?", "red")
+    if not zones.available:
+        return Text("—", "dim")
+    parts: list[Text] = []
+    for zone in zones.available:
+        style = "bold" if zone in zones.filled else "dim"
+        if zone == zones.default:
+            style += " underline"
+        parts.append(Text(zone, style))
+    return Text(", ").join(parts)
 
 
 def build_outline(deck: Deck, project_dir: Path, deck_path: Path) -> DeckOutline:
@@ -183,7 +230,6 @@ def build_outline(deck: Deck, project_dir: Path, deck_path: Path) -> DeckOutline
         )
 
     return DeckOutline(
-        api=API_VERSION,
         project_dir=project_dir.as_posix(),
         deck_file=_display_path(deck_path, project_dir),
         title=resolve_deck_title(deck, project_dir),
@@ -378,11 +424,11 @@ def _value_outline(value: Transition | None) -> ValueOutline | None:
     if value is None:
         return None
     set_fields: dict[str, JsonValue] = {}
-    for field in fields(value):
-        field_value = cast("object", getattr(value, field.name))
+    for item in fields(value):
+        field_value = cast("object", getattr(value, item.name))
         if field_value is None:
             continue
-        set_fields[field.name] = (
+        set_fields[item.name] = (
             field_value
             if isinstance(field_value, str | int | float | bool)
             else str(field_value)

@@ -12,7 +12,7 @@ for the top-level list, or `inkflow COMMAND --help` for any single command.
 ## Output and diagnostics
 
 Status lines, warnings, and errors print to stderr; machine-readable output
-(what read commands like `parent get`, `layout list` and `theme palette` report,
+(what read commands like `deck show`, `parent get`, `layout list` and `theme palette` report,
 the `completion` scripts, `--json` reports, and `svg cleaned`)
 stays on stdout so it can be redirected cleanly.
 

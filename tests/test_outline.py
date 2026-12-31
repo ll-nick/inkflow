@@ -6,11 +6,12 @@ from pathlib import Path
 from typing import cast
 
 import pytest
+from rich.console import Console
+from rich.text import Text
 
 from inkflow.deck_writer import DeckModule
 from inkflow.manifest import Deck, Slide
 from inkflow.outline import (
-    API_VERSION,
     ContentKind,
     ContentRef,
     DeckOutline,
@@ -85,7 +86,6 @@ def _slide(outline: DeckOutline, index: int) -> SlideOutline:
 
 class TestDeckLevel:
     def test_deck_fields(self, outline: DeckOutline, tmp_path: Path) -> None:
-        assert outline.api == API_VERSION
         assert outline.project_dir == tmp_path.resolve().as_posix()
         assert outline.deck_file == "deck.py"
         assert outline.title == "Outline test"
@@ -100,7 +100,23 @@ class TestDeckLevel:
         document = outline.to_json()
 
         assert cast("object", json.loads(json.dumps(document))) == document
-        assert document["api"] == API_VERSION
+
+    def test_table(self, outline: DeckOutline) -> None:
+        console = Console(width=200, color_system="standard", force_terminal=True)
+        with console.capture() as capture:
+            console.print(outline.render())
+        styled = capture.get()
+        intro, _, missing = (
+            [cell.strip() for cell in Text.from_ansi(line).plain.split("│")[1:-1]]
+            for line in styled.splitlines()
+            if "deck.py:" in line
+        )
+
+        zones = "content, media, title"
+        assert intro == ["1", "intro", "slides/zoned.svg", zones, "2", "deck.py:10"]
+        assert missing[3] == "?"
+        # Bold and underlined is the default zone, bold is filled and dim is empty.
+        assert "\x1b[1;4mcontent\x1b[0m, \x1b[2mmedia\x1b[0m, \x1b[1mtitle" in styled
 
 
 class TestVisibleSlide:
