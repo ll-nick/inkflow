@@ -2,24 +2,127 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from enum import StrEnum
+from typing import TYPE_CHECKING, cast
 
 from inkflow.code_layout import on_one_line
 from inkflow.deck_merging import MergeError
 from inkflow.deck_writer import WriteError, value_code
-from inkflow.edits import Add, Edit
+from inkflow.edits import Add, ChangeDeck, Edit
+from inkflow.enums import ColorMode
+from inkflow.manifest import Deck
 from inkflow.ops.changeset import ChangeSet
 from inkflow.ops.deck_edits import (
     draft_of,
     loaded_module,
+    plan_edits,
     plan_write,
     without_moot_edits,
 )
-from inkflow.ops.registry import DeckUse, OpContext, register, register_group
+from inkflow.ops.registry import (
+    DeckUse,
+    OpContext,
+    described,
+    register,
+    register_group,
+)
+from inkflow.ops.settings import (
+    changed_settings,
+    listed_settings,
+    parse_overlays,
+    parse_transition,
+    with_preview_hint,
+)
 
-__all__ = ["GROUP", "MergeEditsRequest", "merge_edits"]
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+__all__ = [
+    "GROUP",
+    "DeckSetRequest",
+    "DeckSetting",
+    "MergeEditsRequest",
+    "merge_edits",
+    "set",
+]
 
 GROUP = register_group("deck", "Work on the deck as a whole.")
+
+
+class DeckSetting(StrEnum):
+    """What `inkflow deck set` can change."""
+
+    TITLE = "title"
+    TRANSITION = "transition"
+    OVERLAYS = "overlays"
+    MODE = "mode"
+    FONT_SIZE = "font_size"
+    EMBED_FONTS = "embed_fonts"
+
+
+@dataclass(frozen=True)
+class DeckSetRequest:
+    title: str | None = field(
+        default=None, metadata=described("Title of the presentation.", "TEXT")
+    )
+    transition: str | None = field(
+        default=None,
+        metadata=described("Transition between slides.", "'TYPE KEY=VALUE...'"),
+    )
+    overlays: str | None = field(
+        default=None,
+        metadata=described(
+            "Overlays on every slide, '' for none.", "'OVERLAY|PATH...'"
+        ),
+    )
+    mode: ColorMode | None = field(
+        default=None, metadata=described("Dark or light color mode.")
+    )
+    font_size: int | None = field(
+        default=None, metadata=described("Base font size in px.", "PX")
+    )
+    embed_fonts: bool | None = field(
+        default=None, metadata=described("Embed the fonts used in the slides, or not.")
+    )
+    reset: tuple[DeckSetting, ...] = field(
+        default=(),
+        metadata=described("Restore the default. Can be given several times."),
+    )
+
+
+@register(GROUP, "set", DeckSetRequest, ChangeSet, deck=DeckUse.REQUIRED)
+def set(request: DeckSetRequest, context: OpContext) -> ChangeSet:
+    """Change settings of the deck. What is not named stays as it is.
+
+    A transition is written like a reveal in Markdown: its type, then key=value.
+    Several overlays are separated by spaces, and a path needs a slash. A slide with a
+    transition, overlays or a font size of its own keeps them.
+
+    \b
+        inkflow deck set --mode light --font-size 32
+        inkflow deck set --transition "Push direction=right duration=0.8"
+        inkflow deck set --overlays "footer logo"
+        inkflow deck set --reset overlays
+    """
+    module = loaded_module(context)
+    given = {
+        "title": request.title,
+        "transition": None
+        if request.transition is None
+        else parse_transition(request.transition, module),
+        "overlays": None
+        if request.overlays is None
+        else parse_overlays(request.overlays, module.path.parent, context),
+        "mode": request.mode,
+        "font_size": request.font_size,
+        "embed_fonts": request.embed_fonts,
+    }
+    settings = changed_settings(given, request.reset, Deck)
+    # Its keywords are the names of the settings.
+    edit = cast("Callable[..., ChangeDeck]", ChangeDeck)(**settings)
+    summary = f"{listed_settings(settings)} of the deck changed"
+    return with_preview_hint(plan_edits([edit], context, summary), settings)
 
 
 @dataclass(frozen=True)
@@ -36,9 +139,10 @@ def merge_edits(_request: MergeEditsRequest, context: OpContext) -> ChangeSet:
     changed the code, more of them may fit.
 
     An edit merges when the slides it names are entries of the list in
-    `Deck(slides=[...])`, one per line or all on one line. The others stay, and the
-    command says why. The deck itself never changes, but another deck that uses the
-    same code can.
+    `Deck(slides=[...])`, one per line or all on one line. A changed setting merges
+    when that entry is a `Slide(...)` and does not compute the old value. The other
+    edits stay, and the command says why. The deck itself never changes, but another
+    deck that uses the same code can.
     """
     module = loaded_module(context)
     draft = draft_of(module)

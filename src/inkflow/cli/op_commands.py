@@ -2,8 +2,9 @@
 
 A request field without a default becomes a positional argument, one with a
 default a ``--kebab-case`` option (a flag for ``bool``, ``--x/--no-x`` when it
-defaults to True; a choice of values for a `StrEnum`); a ``tuple[X, ...]`` field
-is a variadic argument, required unless it defaults to ``()``. Every command gets
+defaults to True or None; a choice of values for a `StrEnum`); a ``tuple[X, ...]``
+field is a variadic argument, required unless it defaults to ``()``, but a tuple of a
+`StrEnum` is an option that can be repeated. Every command gets
 ``--json`` and the deck options its `DeckUse` calls for; writes also get
 ``--dry-run``, ``--check`` and ``--diff``. A read op prints its output's ``render()``
 on stdout, a plain ``str`` verbatim (file contents such as a palette or an SVG must
@@ -98,16 +99,26 @@ def _enum_option(
     default: object,
     help_text: str | None,
     metavar: str | None,
+    *,
+    multiple: bool = False,
 ) -> click.Option:
+    def kebab(text: str) -> str:
+        return text.replace("_", "-")
+
+    members = {kebab(str(member)): member for member in enum_type}
+
     def to_member(
         _ctx: click.Context, _param: click.Parameter, value: object
     ) -> object:
-        return None if value is None else enum_type(value)
+        if multiple:
+            return tuple(members[item] for item in cast("tuple[str, ...]", value))
+        return None if value is None else members[cast("str", value)]
 
     return click.Option(
         [option, field.name],
-        type=click.Choice([str(member) for member in enum_type.__members__.values()]),
-        default=None if default is None else str(default),
+        type=click.Choice(list(members)),
+        multiple=multiple,
+        default=None if default is None or multiple else kebab(str(default)),
         callback=to_member,
         help=help_text,
         metavar=metavar,
@@ -140,7 +151,8 @@ def _field_param(field: Field[object], annotation: object) -> click.Parameter:
     option = "--" + field.name.replace("_", "-")
 
     if base is bool:
-        declaration = f"{option}/--no-{option[2:]}" if default is True else option
+        is_switch = default is None or default is True
+        declaration = f"{option}/--no-{option[2:]}" if is_switch else option
         return click.Option(
             [declaration, field.name], is_flag=True, default=default, help=help_text
         )
@@ -153,6 +165,11 @@ def _field_param(field: Field[object], annotation: object) -> click.Parameter:
     if item is not None:
         if has_default and default != ():
             raise TypeError(f"request field {field.name!r}: only () can be a default")
+        item_enum = _str_enum(item)
+        if item_enum is not None and has_default:
+            return _enum_option(
+                field, option, item_enum, (), help_text, metavar, multiple=True
+            )
         return click.Argument(
             [field.name],
             type=_click_type(field, item),

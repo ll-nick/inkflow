@@ -43,7 +43,7 @@ from inkflow.sync import (
     plan_preview,
     slide_overlays,
 )
-from inkflow.zones import build_slide_content, parse_markdown_zones
+from inkflow.zones import build_slide_content, marker_problems, parse_markdown_zones
 
 if TYPE_CHECKING:
     from inkflow.themes import Theme
@@ -127,6 +127,7 @@ def _check_zones(slide: Slide, project_dir: Path, zone_ids: set[str]) -> list[Is
         md = None
     if md is not None:
         parsed = parse_markdown_zones(md.text)
+        issues += [("warn", problem) for problem in marker_problems(parsed)]
         for zone_name in parsed.zones:
             if zone_name == "notes":
                 continue

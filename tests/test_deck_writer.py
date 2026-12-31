@@ -178,6 +178,21 @@ class TestValues:
         assert 'easing=Easing.raw("steps(4, end)")' in source
 
 
+@pytest.mark.parametrize(
+    ("css", "code"),
+    [
+        ("cubic-bezier(0.1, -2, 0, 1)", "Easing.cubic_bezier(0.1, -2, 0, 1)"),
+        # Anything but numbers would run as Python.
+        ("cubic-bezier(f(), 0, 0, 1)", 'Easing.raw("cubic-bezier(f(), 0, 0, 1)")'),
+        ("cubic-bezier(.1,0,0,1)", 'Easing.raw("cubic-bezier(.1,0,0,1)")'),
+        ("cubic-bezier(1, 2)", 'Easing.raw("cubic-bezier(1, 2)")'),
+        ("0.1, 0, 0, 1", 'Easing.raw("0.1, 0, 0, 1")'),
+    ],
+)
+def test_only_numbers_are_written_as_the_code_of_a_curve(css: str, code: str) -> None:
+    assert value_code(Easing(css)).node == code
+
+
 class TestSpelling:
     def test_a_class_defined_in_deck_py_is_named_without_an_import(self) -> None:
         @dataclasses.dataclass

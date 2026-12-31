@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import ast
 import copy
+import dataclasses
 import io
 import subprocess
 import sys
@@ -17,12 +18,13 @@ from typing import cast
 
 import pytest
 
-from inkflow import Slide, animations, edits
+from inkflow import ColorMode, Slide, animations, edits, transitions
 from inkflow.deck_merging import DeckDraft, MergeError
 from inkflow.deck_writer import DeckModule
 from inkflow.edits import Edit
 from inkflow.init import _DECK_PY
 from inkflow.manifest import Deck
+from inkflow.provenance import source_location
 
 _REPO = Path(__file__).parents[1]
 _DECKS = {
@@ -212,3 +214,123 @@ def test_the_starter_deck(tmp_path: Path) -> None:
     _ = path.write_text(_DECK_PY, encoding="utf-8")
 
     assert _assert_no_damage(path, tmp_path) == {}
+
+
+_NEW_SETTINGS: dict[str, object] = {
+    "svg": Path("figures/new.svg"),
+    "md": Path("new.md"),
+    "notes": Path("new.md"),
+    "title": "A new 'title' with \"quotes\"",
+    "transition": transitions.Push(duration=0.8),
+    "overlays": ["footer", Path("chrome/logo.svg")],
+    "visible": False,
+    "mode": ColorMode.LIGHT,
+    "font_size": 17,
+    "embed_fonts": False,
+}
+
+
+def _defaults(owner: Slide | Deck) -> dict[str, object]:
+    return {
+        name: getattr(owner, name) for name in _NEW_SETTINGS if hasattr(owner, name)
+    }
+
+
+def _every_change(deck: Deck) -> Iterator[tuple[edits.Change, str]]:
+    """Every setting of every slide and the deck, with a new value and the default."""
+    slide_defaults = _defaults(Slide("x"))
+    deck_defaults = _defaults(Deck())
+    for name, default in deck_defaults.items():
+        for value in (_NEW_SETTINGS[name], default):
+            yield edits.ChangeDeck(**{name: value}), name  # pyright: ignore[reportArgumentType]
+    names = _names(deck)
+    for slide in names:
+        for name, default in slide_defaults.items():
+            for value in (_NEW_SETTINGS[name], default):
+                if names.count(slide) == 1:
+                    yield edits.ChangeSlide(slide, **{name: value}), name  # pyright: ignore[reportArgumentType]
+
+
+def _code_beside(module: DeckModule, slide: str | None, setting: str) -> str:
+    """The code without its imports and one argument of the call that makes ``slide``,
+    or the deck."""
+    deck = module.unedited_deck
+    made = next((s for s in deck.slides if s.name == slide), deck)
+    location = source_location(made)
+    assert location is not None
+    tree = ast.parse(module.source)
+    tree.body = [n for n in tree.body if not isinstance(n, ast.ImportFrom)]
+    for call in ast.walk(tree):
+        if isinstance(call, ast.Call) and (call.lineno, call.col_offset) == (
+            location.line,
+            location.column,
+        ):
+            call.keywords = [word for word in call.keywords if word.arg != setting]
+            position = [f.name for f in dataclasses.fields(made)].index(setting)
+            del call.args[position : position + 1]
+    return ast.dump(tree)
+
+
+# The settings that the code of a deck computes, with the number of slides.
+_COMPUTED = {
+    "auto_advance": {"md": 1},
+    "step_animations": {"md": 1},
+    "theme": {"md": 2},
+    "transitions": {"transition": 9},
+}
+
+# The settings of a slide, or of the deck, that cannot go without their comment.
+_COMMENTED: dict[str, set[tuple[str | None, str]]] = {
+    "auto_advance": {(None, "transition")},
+    "demo": {(None, "overlays"), ("title", "overlays")},
+    "overlays": {(None, "overlays")},
+    "step_animations": {(None, "transition")},
+}
+
+
+@pytest.mark.parametrize("name", _DECKS)
+def test_every_setting_of_every_slide(name: str, tmp_path: Path) -> None:
+    module = DeckModule.load(_DECKS[name])
+    comments = _comments(module.source)
+    merged: list[str] = []
+    computed: set[tuple[str | None, str]] = set()
+    commented: set[tuple[str | None, str]] = set()
+    without_own_call: set[str | None] = set()
+    for edit, setting in _every_change(module.deck):
+        slide = edit.changed_slide
+        if edit.apply(module.deck) == module.deck:
+            continue
+        try:
+            draft = DeckDraft(module, module.edits).merged(edit)
+        except MergeError as exc:
+            if "the code computes" in str(exc):
+                computed.add((slide, setting))
+            elif "a comment is above" in str(exc):
+                commented.add((slide, setting))
+            else:
+                without_own_call.add(slide)
+            continue
+        merged.append(draft.module.source)
+        assert draft.module.edits == ()
+        assert _comments(draft.module.source) == comments, edit
+        assert _code_beside(draft.module, slide, setting) == (
+            _code_beside(module, slide, setting)
+        ), edit
+    _assert_names_are_imported(merged, tmp_path / "merged")
+    assert Counter(setting for _, setting in computed) == _COMPUTED.get(name, {})
+    assert commented == _COMMENTED.get(name, set())
+    staying = _STAY.get(name, set())
+    assert without_own_call >= staying
+    assert len(without_own_call - staying) == _WRITTEN_OUT.get(name, 0)
+
+
+def test_all_settings_at_once_and_back() -> None:
+    module = DeckModule.load(_DECKS["camera"])
+    for slide in _names(module.deck):
+        defaults = _defaults(Slide("x"))
+        new = {name: _NEW_SETTINGS[name] for name in defaults}
+        draft = DeckDraft(module, module.edits)
+        for settings in (new, defaults):
+            draft = draft.merged(edits.ChangeSlide(slide, **settings))  # pyright: ignore[reportArgumentType]
+        assert draft.pending == ()
+        assert _comments(draft.module.source) == _comments(module.source)

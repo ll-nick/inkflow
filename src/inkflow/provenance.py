@@ -109,7 +109,11 @@ class DeckError(ValueError):
     The message starts with where ``obj`` was constructed, so it needs no traceback.
     """
 
+    problem: str
+    """The message without the place."""
+
     def __init__(self, message: str, obj: object) -> None:
+        self.problem = message
         location = source_location(obj)
         place = f"{location.path.name}:{location.line}: " if location else ""
         super().__init__(place + message)

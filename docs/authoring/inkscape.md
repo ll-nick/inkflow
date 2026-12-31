@@ -193,7 +193,7 @@ inkflow verify --strict   # exit 1 on warnings too
 a missing SVG, `.md`, notes file, CSS file, overlay or media file,
 a zone id or animation element id that is not in the composed slide,
 two slides with the same name,
-an entry of [`EDITS`](slides.md#changing-the-slide-list-with-commands) whose slide is missing or does not have a name of its own (unless the list removes that slide anyway),
+an entry of [`EDITS`](slides.md#changing-the-deck-with-commands) whose slide is missing or does not have a name of its own (unless the list removes that slide anyway),
 or an overlay that paints an opaque full-canvas rect and would hide the deck.
 
 A mistake in `deck.py` itself, such as a slide name with a slash,
@@ -202,6 +202,7 @@ stops every command with a message that names the line.
 **Warnings** are things that are probably wrong:
 animation steps that are not contiguous from 1,
 a zone id declared twice after composition,
+a parameter of a [Markdown marker](steps.md#choosing-the-animation-with-type) that does not fit,
 a layout that gets no content,
 a missing overlay in `Deck(overlays=...)`, even if no slide shows it,
 an `inkflow:preview-overlays` attribute that names a missing overlay,

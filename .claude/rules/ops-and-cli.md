@@ -41,7 +41,8 @@ It is a public interface for editors and agents, so treat its shape as a contrac
 # Editing `deck.py`
 
 An op changes the deck through typed edits.
-An edit is made in the code itself if its slides are written out in `Deck(slides=[...])`.
+An edit is made in the code itself if its slides are written out in `Deck(slides=[...])`,
+and a setting if the `Slide(...)` there or the `Deck(...)` does not compute the old value.
 Whatever else uses that code changes too, as it does when the author edits it.
 Any other edit goes into the `EDITS` list,
 which `@edits.apply(EDITS)` applies to whatever `main()` returns.
@@ -57,6 +58,9 @@ That works however the slides are built, as long as `deck.py` has a top-level `d
   removing that one would hide the duplicate from the check of the names.
 - A new slide needs a name of its own.
   If the code gets a slide with the same name later, the `Add` is skipped, never shown twice.
+- In a `Change`, a setting that is not given is `UNCHANGED`, because `None` is a value.
+  A new `Change` replaces older ones in `EDITS` whose settings it all sets,
+  so that an editor with a slider does not fill the list.
 - Removing a slide that only `EDITS` adds takes out its entries, unless another entry needs it.
   Otherwise a leftover `Remove` would silently hide a slide the author later gives that name.
 - The decorator records skipped edits on the deck. `edits.skipped(deck)` is how `verify` learns of them.
@@ -64,7 +68,7 @@ That works however the slides are built, as long as `deck.py` has a top-level `d
 - The written source is run to check that `main` applies exactly the new list.
   `main()` itself is not called for that, because decks can have side effects or differ on every run.
 - `DeckDraft` in `deck_merging.py` makes an edit in the code instead of in the list.
-  It looks only at the list in the `Deck(...)` call that made the deck, which provenance leads to,
+  It looks only at the `Deck(...)` call that made the deck, which provenance leads to, and at its list,
   and refuses anything it does not recognize with a `MergeError`.
   Never follow variables or ask what else uses the code: that cannot be made complete.
 - An entry without a star is exactly one slide, so it moves as text, whatever its code does.
@@ -77,6 +81,11 @@ That works however the slides are built, as long as `deck.py` has a top-level `d
   A duplicate repeats the text of the original if that is a `Slide(...)` call,
   so that shared constants stay shared.
   It is written out if the text cannot be changed safely, and the output has to say so.
+- Arguments change through `CallText`, for a duplicate and for a setting alike.
+  It replaces only literals, presets and constructor calls made of them,
+  because a constant or a helper means more than its value.
+- **Text from a request is never written as code**, only as a string or a checked value.
+  The trial run would execute it, also with `--dry-run`.
 - A duplicate gets copies of all files that belong to the slide.
   Whether a file does is decided by the syntax: a layout stays shared, a `Path` is copied.
   Files outside the project are never created or changed.
@@ -105,6 +114,9 @@ and names layouts outside the project `builtin:x` or `theme:x`, never by install
 
 # CLI
 
+- **A typed value is one text in the grammar of the Markdown reveals**: `"Push direction=right"`.
+  `parameters.py` reads both and returns the problems.
+  Markdown logs them so that a typo does not stop a talk, a command refuses.
 - File commands come from the op registry. Hand-written commands join a noun group via `command_group`.
 - Submodules register on `main` by being imported.
 - Renamed commands stay as hidden pointers in `cli/deprecated.py`,

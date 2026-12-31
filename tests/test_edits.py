@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import dataclasses
 import logging
 from dataclasses import dataclass
+from typing import cast, get_args, get_type_hints
 
 import pytest
 
@@ -256,3 +258,45 @@ class TestSkipped:
 
     def test_a_deck_without_edits_skipped_none(self) -> None:
         assert edits.skipped(Deck()) == ()
+
+
+class TestChange:
+    def test_only_what_is_given_changes(self) -> None:
+        slide = Slide("a", title="Old", font_size=20, visible=False)
+        deck = Deck([slide, Slide("b")], title="Talk", font_size=30)
+
+        changed = _apply(
+            deck,
+            edits.ChangeSlide("a", title="New", font_size=None),
+            edits.ChangeDeck(font_size=None),
+        )
+
+        assert changed.slides[0] == Slide("a", title="New", visible=False)
+        assert changed.slides[1] is deck.slides[1]
+        assert (changed.title, changed.font_size) == ("Talk", None)
+        assert (slide.title, deck.font_size) == ("Old", 30)
+
+    @pytest.mark.parametrize("owner", [Slide, Deck])
+    def test_its_settings_are_fields_of_what_it_changes(
+        self, owner: type[Slide | Deck]
+    ) -> None:
+        change = edits.ChangeSlide if owner is Slide else edits.ChangeDeck
+        own = cast("dict[str, object]", get_type_hints(owner))
+        types = cast("dict[str, object]", get_type_hints(change))
+        settings = {f.name for f in dataclasses.fields(change) if f.kw_only}
+
+        for name in settings:
+            allowed = cast("tuple[object, ...]", get_args(types[name]))
+            expected = cast("tuple[object, ...]", get_args(own[name])) or (own[name],)
+            assert set(allowed) - {edits.Unchanged} == set(expected), name
+
+    def test_a_value_that_cannot_be_right_is_refused(self) -> None:
+        with pytest.raises(ValueError, match=r"^test_edits\.py:\d+: layout 'a/b'"):
+            _ = edits.ChangeSlide("a", svg="a/b")
+        with pytest.raises(ValueError, match="footer"):
+            _ = edits.ChangeDeck(overlays="footer")
+
+    def test_a_slide_that_is_gone_is_skipped(self) -> None:
+        deck = _apply(_deck("a"), edits.ChangeSlide("x", title="New"))
+
+        assert [entry.moot for entry in edits.skipped(deck)] == [False]

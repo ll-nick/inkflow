@@ -79,6 +79,7 @@ Horizontally and vertically centered, with 60 units of padding.
 | `padding` | number, in SVG user units | Inner spacing on all sides |
 
 All three are optional and combine freely.
+Anything else is ignored with a warning.
 
 These are the most specific of three layers.
 A marker parameter beats a CSS variable set in the layout SVG,

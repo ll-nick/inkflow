@@ -12,6 +12,7 @@ import pytest
 import yaml
 from click.testing import CliRunner
 
+from inkflow import transitions
 from inkflow.cli import main
 
 ROOT = "<root>"
@@ -28,6 +29,7 @@ class SpecNode(_NamedNode, total=False):
 
     flags: dict[str, str]
     commands: list[SpecNode]
+    completion: dict[str, dict[str, list[str]]]
 
 
 _DECK_PY = textwrap.dedent("""\
@@ -888,6 +890,20 @@ class TestCarapaceSpec:
         for sub in node.get("commands") or []:
             found.update(TestCarapaceSpec._spec_flags(sub, (*path, sub["name"])))
         return found
+
+    @pytest.mark.parametrize("group_name", ["slide", "deck"])
+    def test_the_values_of_the_settings_are_complete(self, group_name: str) -> None:
+        text = files("inkflow").joinpath("completions/inkflow.yaml").read_text()
+        node = cast("SpecNode", yaml.safe_load(text))
+        for name in (group_name, "set"):
+            node = next(n for n in node.get("commands") or [] if n["name"] == name)
+        values = node.get("completion", {})["flag"]
+
+        command = cast("click.Group", main.commands[group_name]).commands["set"]
+        for param in command.params:
+            if isinstance(param.type, click.Choice):
+                assert values[param.opts[0][2:]] == list(param.type.choices)
+        assert set(values["transition"]) == {*transitions.__all__} - {"Transition"}
 
     def test_spec_matches_the_click_command_tree(self) -> None:
         spec = cast(

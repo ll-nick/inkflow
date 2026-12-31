@@ -43,7 +43,12 @@ from inkflow.svgio import SvgElement, serialize_svg
 from inkflow.themes import Theme
 from inkflow.titles import humanize
 from inkflow.transitions import Transition
-from inkflow.zones import ParsedMarkdown, build_slide_content, parse_markdown_zones
+from inkflow.zones import (
+    ParsedMarkdown,
+    build_slide_content,
+    marker_problems,
+    parse_markdown_zones,
+)
 
 # ── Slide wire format ────────────────────────────────────────────────────────
 
@@ -575,6 +580,8 @@ def process_slide(
     md_notes = ""
     reveal_pairs: list[tuple[Cue, int]] = []
     reveal_max = 0
+    for problem in marker_problems(parsed) if parsed is not None else []:
+        logger.warning(f"{slide.name}: {problem}")
     if parsed is not None or slide.zones:
         zone_ids = doc.zone_ids()
         default_zone = resolve_default_zone(doc.root, zone_ids)

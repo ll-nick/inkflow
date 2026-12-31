@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import dataclasses
 import logging
 import textwrap
 from pathlib import Path
@@ -354,9 +355,9 @@ class TestAdded:
 
         draft = _draft(module).merged(edits.Add(Slide("x"), after="a"), copy_of)
 
-        new = "Slide('x')" if copy_of else 'Slide("x")'
         assert draft.copy_problem is None
-        assert draft.module.source == _one_line(f"[Slide('a'), {new}, Slide('b')]")
+        expected = """[Slide('a'), Slide("x"), Slide('b')]"""
+        assert draft.module.source == _one_line(expected)
 
     @pytest.mark.parametrize("code", _LONG_LINES)
     def test_only_the_list_is_split_if_its_line_gets_too_long(
@@ -444,7 +445,7 @@ class TestCopied:
                 Slide("b", title="A"),
                 'Slide("b", title=TITLE),',
             ),
-            ("Slide('a')", Slide("b"), "Slide('b'),"),
+            ("Slide('a')", Slide("b"), 'Slide("b"),'),
             ('Slide("a", )', Slide("b"), 'Slide("b", ),'),
             ('Slide(title="ü", name="a")', Slide("b", title="ü"), None),
             (
@@ -460,16 +461,21 @@ class TestCopied:
             (
                 "Slide('a', Path('./x/a.svg'))",
                 Slide("b", Path("x/b.svg")),
-                "Slide('b', Path('x/b.svg')),",
+                'Slide("b", Path("x/b.svg")),',
             ),
             (
                 'Slide("a", notes=pathlib.Path("a.md"))',
                 Slide("b", notes=Path("b.md")),
-                'Slide("b", notes=pathlib.Path("b.md")),',
+                'Slide("b", notes=Path("b.md")),',
+            ),
+            ('Slide("" "a")', Slide("b"), 'Slide("b"),'),
+            (
+                'Slide(\n    name=("a"\n    ""), title=TITLE,\n)',
+                Slide("b", title="A"),
+                'Slide(\n    name=("b"), title=TITLE,\n),',
             ),
             # Written anew, because the text cannot be changed safely.
             ("Slide(A)", Slide("b"), 'Slide("b"),'),
-            ('Slide("" "a")', Slide("b"), 'Slide("b"),'),
             ("make('a')", Slide("b"), 'Slide("b"),'),
             ("Slide('a')", Slide("'"), 'Slide("\'"),'),
             (
@@ -486,11 +492,6 @@ class TestCopied:
                 'Slide(("a" if A else "x"), title="A")',
                 Slide("b", title="A"),
                 'Slide("b", title="A"),',
-            ),
-            (
-                'Slide(\n    name=("a"\n    ""), title="ü",\n)',
-                Slide("b", title="ü"),
-                'Slide("b", title="ü"),',
             ),
         ],
     )
@@ -922,3 +923,188 @@ class TestPending:
 
         with pytest.raises(MergeError, match="would be skipped"):
             _ = draft.merged(edits.Move("b", after="a"))
+
+
+class TestChanged:
+    def _changed(self, tmp_path: Path, entries: str, *new_edits: Edit) -> str:
+        draft = _draft(_load(tmp_path, _in_main(entries, 'TITLE = "T"\n')))
+        for edit in new_edits:
+            draft = draft.merged(edit)
+        assert draft.pending == ()
+        return draft.module.source
+
+    def test_a_long_line_gets_one_argument_per_line(self, tmp_path: Path) -> None:
+        title = "A title that needs a lot of space on its line."
+
+        source = self._changed(
+            tmp_path,
+            'Slide("a", svg="content"),  # beside a\n',
+            edits.ChangeSlide("a", title=title),
+        )
+
+        entry = f'Slide(\n    "a",\n    svg="content",\n    title="{title}",\n)'
+        assert f"{textwrap.indent(entry, ' ' * 12)},  # beside a\n" in source
+
+    def test_a_long_list_on_one_line_is_split_before_its_slides(
+        self, tmp_path: Path
+    ) -> None:
+        title = "A title that needs a lot of space."
+        source = _one_line('[Slide("a"), Slide("b", svg="content"), Slide("c")]')
+
+        draft = _draft(_load(tmp_path, source)).merged(
+            edits.ChangeSlide("b", title=title)
+        )
+
+        entry = f'Slide("b", svg="content", title="{title}")'
+        assert f"\n        {entry},\n" in draft.module.source
+        assert draft.merged(edits.Move("c", before="a")).pending == ()
+
+    def test_a_default_is_not_written(self, tmp_path: Path) -> None:
+        source = self._changed(
+            tmp_path,
+            'Slide("a", title="A", visible=False),\n',
+            edits.ChangeSlide("a", title=None, visible=True),
+        )
+
+        assert source == _in_main('Slide("a"),\n', 'TITLE = "T"\n')
+
+    def test_what_a_value_needs_is_imported(self, tmp_path: Path) -> None:
+        push = transitions.Push(duration=0.8)
+
+        source = self._changed(
+            tmp_path,
+            'Slide("a"),\n',
+            edits.ChangeSlide("a", svg=Path("a.svg"), transition=push),
+        )
+
+        assert "from inkflow import Deck, Slide, transitions\n" in source
+        assert "from pathlib import Path\n" in source
+        assert "transition=transitions.Push(duration=0.8))" in source
+
+    def test_settings_of_the_deck_stand_above_the_slides(self, tmp_path: Path) -> None:
+        source = self._changed(
+            tmp_path, 'Slide("a"),\n', edits.ChangeDeck(title="Talk", font_size=30)
+        )
+
+        settings = '        title="Talk",\n        font_size=30,\n'
+        assert f"return Deck(\n{settings}        slides=[\n" in source
+
+    def test_the_deck_changes_even_if_its_slides_are_computed(
+        self, tmp_path: Path
+    ) -> None:
+        module = _load(tmp_path, _one_line('[Slide(n) for n in "ab"]'))
+
+        draft = _draft(module).merged(edits.ChangeDeck(font_size=30))
+
+        assert "Deck(font_size=30, slides=[Slide(n) for" in draft.module.source
+
+    @pytest.mark.parametrize(
+        ("entry", "reason"),
+        [
+            ('Slide("a", title=TITLE)', "computes title"),
+            ('*[Slide(name) for name in "a"]', "starred entry"),
+            ('dict(a=Slide("a"))["a"]', "not written as `Slide"),
+            ('Slide("a", **{"title": "x"})', "does not run"),
+            ('Slide("a", title="New")', "nothing to change in the code"),
+        ],
+    )
+    def test_code_it_leaves_alone(
+        self, entry: str, reason: str, tmp_path: Path
+    ) -> None:
+        module = _load(tmp_path, _in_main(f"{entry},\n", 'TITLE = "T"\n'))
+
+        with pytest.raises(MergeError, match=reason):
+            _ = _draft(module).merged(edits.ChangeSlide("a", title="New"))
+
+
+class TestChangesInTheList:
+    """The slides come from a loop, so every change goes into ``EDITS``."""
+
+    @pytest.mark.parametrize(
+        ("older", "newer", "expected"),
+        [
+            # A change of the same settings replaces the older one.
+            (
+                [edits.ChangeSlide("a", title="A")],
+                edits.ChangeSlide("a", title="B", font_size=2),
+                [edits.ChangeSlide("a", title="B", font_size=2)],
+            ),
+            (
+                [edits.ChangeSlide("a", title="A", font_size=2)],
+                edits.ChangeSlide("a", title="B"),
+                [
+                    edits.ChangeSlide("a", title="A", font_size=2),
+                    edits.ChangeSlide("a", title="B"),
+                ],
+            ),
+            (
+                [edits.ChangeSlide("b", title="A"), edits.Move("a", after="b")],
+                edits.ChangeSlide("a", title="B"),
+                [
+                    edits.ChangeSlide("b", title="A"),
+                    edits.Move("a", after="b"),
+                    edits.ChangeSlide("a", title="B"),
+                ],
+            ),
+            # Back to what the code says.
+            (
+                [edits.ChangeSlide("a", title="A")],
+                edits.ChangeSlide("a", title=None),
+                [],
+            ),
+            # An added slide takes its settings along.
+            (
+                [edits.Add(Slide("x")), edits.ChangeSlide("x", title="A")],
+                edits.Remove("x"),
+                [],
+            ),
+        ],
+    )
+    def test_what_stays(
+        self, older: list[Edit], newer: Edit, expected: list[Edit], tmp_path: Path
+    ) -> None:
+        draft = _draft(_load(tmp_path, _one_line('[Slide(n) for n in "ab"]')))
+        for edit in older:
+            draft = draft.recorded(edit)
+
+        assert draft.recorded(newer).pending == tuple(expected)
+
+    def test_a_move_in_the_code_keeps_the_changed_settings(
+        self, tmp_path: Path
+    ) -> None:
+        draft = _draft(_load(tmp_path, _one_line('[Slide("a"), Slide("b")]')))
+        change = edits.ChangeSlide("a", title="A")
+
+        moved = draft.recorded(change).merged(edits.Move("a", after="b"))
+
+        assert moved.pending == (change,)
+        assert _names(moved.deck) == ["b", "a"]
+
+    def test_a_change_in_the_code_replaces_one_in_the_list(
+        self, tmp_path: Path
+    ) -> None:
+        draft = _draft(_load(tmp_path, _one_line('[Slide("a")]')))
+
+        changed = draft.recorded(edits.ChangeSlide("a", title="A")).merged(
+            edits.ChangeSlide("a", title="B")
+        )
+
+        assert changed.pending == ()
+        assert 'Slide("a", title="B")' in changed.module.source
+
+    def test_a_change_that_the_code_has_by_now_goes(self, tmp_path: Path) -> None:
+        change = edits.ChangeSlide("a", title="A")
+        draft = _draft(_load(tmp_path, _one_line('[Slide("a", title="A")]')))
+
+        listed = dataclasses.replace(draft, pending=(change,))
+
+        assert listed.pending_merged(change).pending == ()
+
+    def test_a_change_stays_out_of_the_code_if_an_older_one_hides_it(
+        self, tmp_path: Path
+    ) -> None:
+        draft = _draft(_load(tmp_path, _one_line('[Slide("a")]')))
+        older = edits.ChangeSlide("a", title="A", font_size=2)
+
+        with pytest.raises(MergeError, match="older edits in EDITS"):
+            _ = draft.recorded(older).merged(edits.ChangeSlide("a", title="B"))
