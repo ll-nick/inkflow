@@ -74,24 +74,25 @@ def plan_edits(
     if _same_slides(module.deck, deck):
         return ChangeSet(f"{summary}: the deck is like that already")
     draft = draft_of(module)
-    reasons: dict[int, str] = {}
+    reasons: list[str] = []
+    is_in_code = is_taken_out = False
     for edit in new_edits:
         try:
             draft = draft.merged(edit, copy_of)
+            is_in_code = True
         except MergeError as exc:
             draft = draft.recorded(edit)
-            reasons[id(edit)] = str(exc)
-    is_in_code = len(reasons) < len(new_edits)
-    draft = draft.without_undone_additions()
-    remaining = {id(edit) for edit in draft.pending}
-    staying = dict.fromkeys(r for key, r in reasons.items() if key in remaining)
+            if edit in draft.pending:
+                reasons.append(str(exc))
+            else:
+                is_taken_out = True
     details: list[str] = []
-    if staying:
+    if reasons:
         place = "changed in the code and in EDITS" if is_in_code else "added to EDITS"
-        details.append(f"{place} ({'; '.join(staying)})")
+        details.append(f"{place} ({'; '.join(dict.fromkeys(reasons))})")
     elif is_in_code:
         details.append("changed in the code")
-    if not reasons.keys() <= remaining:
+    if is_taken_out:
         details.append("taken out of EDITS")
     if draft.copy_problem is not None:
         details.append(f"with its values written out, because {draft.copy_problem}")

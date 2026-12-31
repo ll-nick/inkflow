@@ -57,6 +57,8 @@ That works however the slides are built, as long as `deck.py` has a top-level `d
   removing that one would hide the duplicate from the check of the names.
 - A new slide needs a name of its own.
   If the code gets a slide with the same name later, the `Add` is skipped, never shown twice.
+- Removing a slide that only `EDITS` adds takes out its entries, unless another entry needs it.
+  Otherwise a leftover `Remove` would silently hide a slide the author later gives that name.
 - The decorator records skipped edits on the deck. `edits.skipped(deck)` is how `verify` learns of them.
   Edits of a slide that the list removes anyway are moot, and the next write drops them.
 - The written source is run to check that `main` applies exactly the new list.

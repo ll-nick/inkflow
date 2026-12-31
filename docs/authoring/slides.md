@@ -390,6 +390,8 @@ The exception is a slide that the list removes:
 once it is gone from the code, its entries are skipped silently,
 and the next command that writes the list drops them.
 As long as a `Remove` entry is in the list, a new slide with the same name is removed as well.
+If you remove a slide that only the list adds, its entries are deleted instead,
+unless another entry names it.
 
 ## Tips
 

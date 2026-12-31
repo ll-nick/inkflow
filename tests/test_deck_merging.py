@@ -807,39 +807,33 @@ class TestPending:
             'Slide("a"),\n', 'Slide("a"),\n            Slide("new"),\n'
         )
 
-    def test_removing_an_added_slide_takes_it_out_of_the_list(
-        self, tmp_path: Path
-    ) -> None:
-        move = edits.Move("x", after="a")
-        draft = self._with_edits(
-            tmp_path,
-            move,
-            edits.Add(Slide("new"), after="y"),
-            edits.Move("new", after="x"),
-        )
-
-        draft = draft.recorded(edits.Remove("new")).without_undone_additions()
-
-        assert draft.pending == (draft.pending[0],) == (move,)
-
     @pytest.mark.parametrize(
         "pending",
         [
-            (edits.Add(Slide("new"), after="x"), edits.Move("y", after="new")),
-            (edits.Move("x", after="a"),),
-            (edits.Add(Slide("x", title="Skipped")),),
+            (edits.Add(Slide("new"), after="x"), edits.Move("y", before="new")),
+            (edits.Add(Slide("new")), edits.Add(Slide("z"), after="new")),
         ],
         ids=repr,
     )
-    def test_an_added_slide_that_other_edits_need(
+    def test_an_added_slide_that_another_edit_needs_stays(
         self, pending: tuple[Edit, ...], tmp_path: Path
     ) -> None:
         draft = self._with_edits(tmp_path, *pending)
-        name = "new" if len(pending) == 2 else "x"
+        names = _names(draft.deck)
 
-        draft = draft.recorded(edits.Remove(name))
+        draft = draft.recorded(edits.Remove("new"))
 
-        assert draft.without_undone_additions() is draft
+        assert draft.pending[-1] == edits.Remove("new")
+        assert _names(draft.deck) == [name for name in names if name != "new"]
+
+    def test_removing_a_slide_of_the_code_is_recorded(self, tmp_path: Path) -> None:
+        # The list also has an entry for a new slide with that name, which is skipped.
+        draft = self._with_edits(tmp_path, edits.Add(Slide("x", title="Skipped")))
+
+        draft = draft.recorded(edits.Remove("x"))
+
+        assert draft.pending[-1] == edits.Remove("x")
+        assert "x" not in _names(draft.deck)
 
     def test_a_skipped_new_slide_is_not_lost_by_a_move(self, tmp_path: Path) -> None:
         draft = self._with_edits(tmp_path, edits.Add(Slide("a", svg="content")))

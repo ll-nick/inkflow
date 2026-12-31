@@ -182,24 +182,25 @@ class TestAdd:
 
     def test_removing_it_again_leaves_no_edits(self) -> None:
         _in_a_loop()
-        before = _source()
         _ = _run("add", "summary", "--svg", "content")
+        _ = _run("move", "summary", "--after", "intro")
 
         output = _run("remove", "summary")
 
         assert "deck.py: taken out of EDITS" in output
-        assert _source() == before
+        assert "added to EDITS" not in output
+        assert "EDITS" not in _source()
+        assert _names() == ["intro", "outro"]
 
     @pytest.mark.parametrize("names", [("one", "two"), ("two", "one")])
     def test_removing_slides_that_need_each_other(self, names: tuple[str, str]) -> None:
         _in_a_loop()
-        before = _source()
         _ = _run("add", "one", "--svg", "frame", "--after", "intro")
         _ = _run("add", "two", "--svg", "frame", "--after", "one")
 
         _ = _run("remove", *names)
 
-        assert _source() == before
+        assert _names() == ["intro", "outro"]
 
     @pytest.mark.parametrize(
         ("args", "message"),

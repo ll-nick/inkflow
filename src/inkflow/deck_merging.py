@@ -65,41 +65,19 @@ class DeckDraft:
         return self.module.with_edits(self.pending)
 
     def recorded(self, edit: Edit) -> DeckDraft:
-        """The draft with ``edit`` added to ``EDITS``."""
+        """The draft with ``edit`` added to ``EDITS``.
+
+        Removing a slide that only ``EDITS`` adds takes out its entries instead, unless
+        another one needs it. A `Remove` left behind would hide a slide that the author
+        gives the same name later.
+        """
+        name = edit.changed_slide
+        others = tuple(other for other in self.pending if other.changed_slide != name)
+        is_in_code = name in {slide.name for slide in self.module.unedited_deck.slides}
+        is_needed = any(name in other.slides_needed for other in others)
+        if isinstance(edit, Remove) and not is_in_code and not is_needed:
+            return dataclasses.replace(self, pending=others)
         return dataclasses.replace(self, pending=(*self.pending, edit))
-
-    def without_undone_additions(self) -> DeckDraft:
-        """The draft without each `Add` in ``EDITS`` whose slide is removed there again,
-        and without that `Remove`, unless another edit needs the slide."""
-        draft = self
-        for edit in self.pending:
-            if isinstance(edit, Remove):
-                draft = draft._without_addition_undone_by(edit)
-        return draft
-
-    def _without_addition_undone_by(self, remove: Remove) -> DeckDraft:
-        end = next(i for i, edit in enumerate(self.pending) if edit is remove)
-        added_at = [
-            index
-            for index, edit in enumerate(self.pending[:end])
-            if isinstance(edit, Add) and edit.changed_slide == remove.slide
-        ]
-        if not added_at:
-            return self
-        start = added_at[-1]
-        between = (
-            edit
-            for edit in self.pending[start:end]
-            if edit.changed_slide != remove.slide
-        )
-        kept = (*self.pending[:start], *between, *self.pending[end + 1 :])
-        draft = dataclasses.replace(self, pending=kept)
-        if _not_applied(draft.deck) != _not_applied(self.deck):
-            return self
-        try:
-            return draft if _are_equal(draft.deck, self.deck) else self
-        except MergeError:
-            return self
 
     def merged(self, edit: Edit, copy_of: str | None = None) -> DeckDraft:
         """The draft with ``edit`` made in the code, or a `MergeError`.
@@ -178,10 +156,6 @@ def _is_replaced(older: Edit, edit: Edit) -> bool:
     if older.changed_slide != edit.changed_slide or isinstance(edit, Add):
         return False
     return isinstance(edit, Remove) or not isinstance(older, Add)
-
-
-def _not_applied(deck: Deck) -> list[int]:
-    return [id(entry.edit) for entry in skipped(deck) if not entry.moot]
 
 
 def _are_equal(deck: Deck, other: Deck) -> bool:
