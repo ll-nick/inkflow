@@ -622,6 +622,22 @@ class TestRequestParams:
         assert context.params == {"modes": (ColorMode.DARK, ColorMode.LIGHT)}
         assert command.make_context("x", []).params == {"modes": ()}
 
+    def test_a_tuple_that_can_be_left_open_is_one_text(self) -> None:
+        @dataclass(frozen=True)
+        class Listed:
+            names: tuple[str, ...] | None = None
+
+        (names,) = _request_params(Listed)
+        command = click.Command("x", params=[names])
+
+        for given, expected in (
+            ([], None),
+            (["--names", ""], ()),
+            (["--names", "a 'b c'"], ("a", "b c")),
+        ):
+            context = command.make_context("x", list(given))
+            assert context.params == {"names": expected}
+
     def test_two_variadics_are_refused(self) -> None:
         @dataclass(frozen=True)
         class Two:

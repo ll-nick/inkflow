@@ -26,13 +26,14 @@ from inkflow.ops.registry import (
 )
 from inkflow.ops.settings import (
     changed_settings,
+    checked_overlays,
     listed_settings,
-    parse_overlays,
+    make_transition,
     parse_reference,
-    parse_transition,
     with_preview_hint,
 )
 from inkflow.ops.slide_files import copy_slide
+from inkflow.outline import ValueOutline
 from inkflow.references import Layout, name_fault
 from inkflow.slides import SlideFileError, file_by_name, find_svg
 
@@ -234,11 +235,11 @@ class SlideSetRequest:
     title: str | None = field(
         default=None, metadata=described("Title of the slide.", "TEXT")
     )
-    transition: str | None = field(
+    transition: ValueOutline | None = field(
         default=None,
         metadata=described("Transition into the slide.", "'TYPE KEY=VALUE...'"),
     )
-    overlays: str | None = field(
+    overlays: tuple[str, ...] | None = field(
         default=None,
         metadata=described("Overlays on the slide, '' for none.", "'OVERLAY|PATH...'"),
     )
@@ -278,10 +279,10 @@ def set(request: SlideSetRequest, context: OpContext) -> ChangeSet:
         "title": request.title,
         "transition": None
         if request.transition is None
-        else parse_transition(request.transition, module),
+        else make_transition(request.transition, module),
         "overlays": None
         if request.overlays is None
-        else parse_overlays(request.overlays, project_dir, context),
+        else checked_overlays(request.overlays, project_dir, context),
         "visible": request.visible,
         "font_size": request.font_size,
     }

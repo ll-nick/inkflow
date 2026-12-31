@@ -12,7 +12,7 @@ from inkflow.deck_writer import WriteError, value_code
 from inkflow.edits import Add, ChangeDeck, Edit
 from inkflow.enums import ColorMode
 from inkflow.manifest import Deck
-from inkflow.ops.changeset import ChangeSet
+from inkflow.ops.changeset import ChangeSet, OpError
 from inkflow.ops.deck_edits import (
     draft_of,
     loaded_module,
@@ -29,11 +29,12 @@ from inkflow.ops.registry import (
 )
 from inkflow.ops.settings import (
     changed_settings,
+    checked_overlays,
     listed_settings,
-    parse_overlays,
-    parse_transition,
+    make_transition,
     with_preview_hint,
 )
+from inkflow.outline import DeckOutline, ValueOutline, build_outline
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -42,12 +43,35 @@ __all__ = [
     "GROUP",
     "DeckSetRequest",
     "DeckSetting",
+    "DeckShowRequest",
     "MergeEditsRequest",
     "merge_edits",
     "set",
+    "show",
 ]
 
 GROUP = register_group("deck", "Work on the deck as a whole.")
+
+
+@dataclass(frozen=True)
+class DeckShowRequest:
+    pass
+
+
+@register(GROUP, "show", DeckShowRequest, DeckOutline, deck=DeckUse.REQUIRED)
+def show(_request: DeckShowRequest, context: OpContext) -> DeckOutline:
+    """Describe every slide: name, SVG, zones and cues.
+
+    Hidden slides are included. ZONES lists every zone the composed slide offers,
+    with the filled ones in bold and the default zone underlined.
+
+    A slide that cannot be composed is reported with its error instead of failing
+    the command. `--json` prints the same outline as a versioned JSON document.
+    """
+    module = context.deck_module
+    if module is None:
+        raise OpError("there is no deck to show")
+    return build_outline(module.deck, module.path.parent, module.path)
 
 
 class DeckSetting(StrEnum):
@@ -66,11 +90,11 @@ class DeckSetRequest:
     title: str | None = field(
         default=None, metadata=described("Title of the presentation.", "TEXT")
     )
-    transition: str | None = field(
+    transition: ValueOutline | None = field(
         default=None,
         metadata=described("Transition between slides.", "'TYPE KEY=VALUE...'"),
     )
-    overlays: str | None = field(
+    overlays: tuple[str, ...] | None = field(
         default=None,
         metadata=described(
             "Overlays on every slide, '' for none.", "'OVERLAY|PATH...'"
@@ -110,10 +134,10 @@ def set(request: DeckSetRequest, context: OpContext) -> ChangeSet:
         "title": request.title,
         "transition": None
         if request.transition is None
-        else parse_transition(request.transition, module),
+        else make_transition(request.transition, module),
         "overlays": None
         if request.overlays is None
-        else parse_overlays(request.overlays, module.path.parent, context),
+        else checked_overlays(request.overlays, module.path.parent, context),
         "mode": request.mode,
         "font_size": request.font_size,
         "embed_fonts": request.embed_fonts,

@@ -11,7 +11,7 @@ import re
 from collections.abc import Callable, Collection, Mapping
 from enum import Enum
 from types import UnionType
-from typing import TYPE_CHECKING, cast, get_args, get_origin, get_type_hints
+from typing import TYPE_CHECKING, TypeVar, cast, get_args, get_origin, get_type_hints
 
 if TYPE_CHECKING:
     from _typeshed import DataclassInstance
@@ -26,6 +26,8 @@ __all__ = [
     "split_parameters",
     "strip_optional",
 ]
+
+ValueT = TypeVar("ValueT")
 
 NAME = r"[\w-]+"
 _QUOTED = r"""(?:"[^"\n]*"|'[^'\n]*')"""
@@ -109,13 +111,13 @@ def coerce_value(annotation: object, text: str) -> object:
 
 def read_parameters(
     owner: type[DataclassInstance],
-    named: Mapping[str, str],
+    named: Mapping[str, ValueT],
+    read_value: Callable[[object, ValueT], object],
     *,
-    read_value: Callable[[object, str], object] = coerce_value,
     bound: Collection[str] = (),
 ) -> ReadParameters:
     """The arguments for ``owner`` that ``named`` means. ``read_value`` gets the type
-    and the text of each one, and raises a `ValueError` like `coerce_value`.
+    and the value of each one, and raises a `ValueError` like `coerce_value`.
     The fields in ``bound`` are not for the author to set."""
     try:
         hints = _settable_fields(owner)

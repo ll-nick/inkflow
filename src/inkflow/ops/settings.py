@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import dataclasses
 import math
-import shlex
 from collections.abc import Iterable, Mapping, Sequence
 from enum import Enum, StrEnum
 from pathlib import Path
@@ -17,10 +16,10 @@ from inkflow.layout import resolve_reference
 from inkflow.manifest import Deck, Slide
 from inkflow.ops.changeset import ChangeSet, OpError
 from inkflow.ops.registry import OpContext
+from inkflow.outline import JsonValue, ValueOutline
 from inkflow.parameters import (
     coerce_value,
     read_parameters,
-    split_parameters,
     strip_optional,
 )
 from inkflow.references import Layout, Overlay, from_attribute
@@ -28,10 +27,10 @@ from inkflow.transitions import Transition
 
 __all__ = [
     "changed_settings",
+    "checked_overlays",
     "listed_settings",
-    "parse_overlays",
+    "make_transition",
     "parse_reference",
-    "parse_transition",
     "with_preview_hint",
 ]
 
@@ -85,15 +84,11 @@ def parse_reference(text: str, reference: type[Layout | Overlay]) -> Path | str:
         raise OpError(str(exc)) from exc
 
 
-def parse_overlays(
-    text: str, project_dir: Path, context: OpContext
+def checked_overlays(
+    references: Sequence[str], project_dir: Path, context: OpContext
 ) -> list[Path | str]:
-    """Overlays separated by spaces. An empty text means none."""
-    try:
-        words = shlex.split(text.replace("\\", "/"))
-    except ValueError as exc:
-        raise OpError(f"{text!r} cannot be read: {exc}") from exc
-    parsed = [parse_reference(word, Overlay) for word in words]
+    """The overlays that ``references`` name. All of them have to exist."""
+    parsed = [parse_reference(reference, Overlay) for reference in references]
     for source in parsed:
         try:
             _ = resolve_reference(
@@ -104,31 +99,21 @@ def parse_overlays(
     return parsed
 
 
-def parse_transition(text: str, module: DeckModule) -> Transition:
-    """A transition written like a reveal in Markdown: its type, then ``key=value``.
-    The type can also be a ``type=``, as it is there."""
-    words = split_parameters(text)
-    type_name = words.named.pop("type", None)
-    if type_name is None:
-        type_name = words.bare.pop(0) if words.bare else ""
+def make_transition(value: ValueOutline, module: DeckModule) -> Transition:
+    """The transition that ``value`` describes, with every field checked."""
     types = _transition_types(module)
-    transition_type = types.get(type_name)
+    transition_type = types.get(value.type)
     if transition_type is None:
         raise OpError(
-            f"there is no transition {type_name!r}, only {', '.join(sorted(types))}"
+            f"there is no transition {value.type!r}, only {', '.join(sorted(types))}"
         )
-    if words.bare:
-        raise OpError(
-            f"{words.bare[0]!r} is not written as key=value. "
-            + "A value with spaces needs quotes around it"
-        )
-    read = read_parameters(transition_type, words.named, read_value=_checked_value)
+    read = read_parameters(transition_type, value.fields, _checked_value)
     if read.problems:
         raise OpError("; ".join(read.problems))
     try:
         return transition_type(**read.values)  # pyright: ignore[reportArgumentType]
     except (TypeError, ValueError) as exc:
-        raise OpError(f"{type_name}: {exc}") from exc
+        raise OpError(f"{value.type}: {exc}") from exc
 
 
 def _transition_types(module: DeckModule) -> dict[str, type[Transition]]:
@@ -143,14 +128,23 @@ def _transition_types(module: DeckModule) -> dict[str, type[Transition]]:
     }
 
 
-def _checked_value(annotation: object, text: str) -> object:
-    """Like `coerce_value`, but nothing passes that was not checked."""
+def _checked_value(annotation: object, given: JsonValue) -> object:
+    """Like `coerce_value`, but nothing passes that was not checked. The command line
+    gives every value as text, other callers can give a number, a bool or None."""
     expected = strip_optional(annotation)
+    if given is None and expected is not annotation:
+        return None
     if not isinstance(expected, type) or not issubclass(
         expected, (Enum, str, float, int)
     ):
         raise ValueError("can only be set in deck.py")
-    value = coerce_value(expected, text)
+    if not isinstance(given, str):
+        is_number = isinstance(given, (int, float)) and not isinstance(given, bool)
+        takes_number = issubclass(expected, (int, float)) and expected is not bool
+        fits = takes_number if is_number else expected is type(given)
+        if not fits:
+            raise ValueError(f"cannot be {given!r}")
+    value = coerce_value(expected, str(given))
     return _easing(value) if isinstance(value, Easing) else value
 
 

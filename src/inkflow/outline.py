@@ -10,12 +10,16 @@ it was found by the slide's name.
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Sequence
-from dataclasses import asdict, dataclass, fields
-from enum import StrEnum
+from dataclasses import asdict, dataclass, field, fields
+from enum import Enum, StrEnum
 from pathlib import Path
 from typing import cast
 
 from lxml import etree
+from rich import box
+from rich.console import Group, RenderableType
+from rich.table import Table
+from rich.text import Text
 
 from inkflow.animations import Cue
 from inkflow.assets import AssetRoots, AssetSource
@@ -33,7 +37,7 @@ from inkflow.pipeline import (
     resolve_overlay_chains,
 )
 from inkflow.provenance import SourceLocation, source_location
-from inkflow.references import Overlay, reference_text
+from inkflow.references import ComposableSvg, Overlay, reference_text
 from inkflow.slides import (
     SlideFileError,
     find_md,
@@ -47,7 +51,7 @@ from inkflow.titles import resolve_deck_title
 from inkflow.transitions import Transition
 from inkflow.zones import ParsedMarkdown, build_slide_content, parse_markdown_zones
 
-__all__ = ["API_VERSION", "DeckOutline", "SlideOutline", "build_outline"]
+__all__ = ["API_VERSION", "DeckOutline", "JsonValue", "SlideOutline", "build_outline"]
 
 API_VERSION = "v0"
 
@@ -83,10 +87,14 @@ class ContentRef:
 
 @dataclass(frozen=True)
 class ValueOutline:
-    """A DSL value such as a transition, by Python type name and its set fields."""
+    """A DSL value such as a transition, by Python type name and its fields.
+
+    Requests take it in the same shape, where a field left out has its default. A
+    class in ``deck.py`` can have fields of types that a request cannot give.
+    """
 
     type: str
-    fields: dict[str, JsonValue]
+    fields: dict[str, JsonValue] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -124,7 +132,7 @@ class SlideOutline:
     visible: bool
     svg: str | None
     """As written, a layout's name or a file's path; ``None`` when the SVG is found by
-    the slide's name."""
+    the slide's name. A `Layout` around a path is not told from the path itself."""
     path: str | None
     """The SVG file; ``None`` when there is none."""
     parents: list[str]
@@ -135,6 +143,7 @@ class SlideOutline:
     """The notes the slide uses, whether written or found by its name."""
     transition: ValueOutline | None
     overlays: list[str] | None
+    font_size: int | None
     zones: ZonesOutline | None
     """``None`` when the slide's SVG could not be composed (see ``errors``)."""
     cues: list[CueOutline]
@@ -144,7 +153,6 @@ class SlideOutline:
 
 @dataclass(frozen=True)
 class DeckOutline:
-    api: str
     project_dir: str
     """Absolute; every other path is relative to it when inside it."""
     deck_file: str
@@ -153,10 +161,56 @@ class DeckOutline:
     mode: str
     transition: ValueOutline | None
     overlays: list[str] | None
+    font_size: int | None
+    embed_fonts: bool
     slides: list[SlideOutline]
 
     def to_json(self) -> dict[str, object]:
         return asdict(self)
+
+    def render(self) -> RenderableType:
+        header = Text.assemble(
+            (self.title, "bold"),
+            (f"  {self.deck_file} · theme {self.theme} · {self.mode}", "dim"),
+        )
+        table = Table(box=box.ROUNDED, header_style="bold", show_header=True)
+        table.add_column("#", justify="right")
+        table.add_column("NAME", style="bold")
+        table.add_column("SVG")
+        table.add_column("ZONES")
+        table.add_column("CUES", justify="right")
+        table.add_column("DEFINED", style="dim")
+        for slide in self.slides:
+            location = slide.defined_at
+            table.add_row(
+                Text(str(slide.number)) if slide.number else Text("hidden", "dim"),
+                Text(slide.name),
+                Text(slide.svg or slide.path or ""),
+                _zones_cell(slide.zones),
+                Text(str(len(slide.cues)) if slide.cues else ""),
+                Text(f"{location.path}:{location.line}" if location else ""),
+                style="dim" if not slide.visible else None,
+            )
+        errors = [
+            Text.assemble(("error", "bold red"), f"  {slide.name}  ", (error, "red"))
+            for slide in self.slides
+            for error in slide.errors
+        ]
+        return Group(header, table, *errors)
+
+
+def _zones_cell(zones: ZonesOutline | None) -> Text:
+    if zones is None:
+        return Text("?", "red")
+    if not zones.available:
+        return Text("—", "dim")
+    parts: list[Text] = []
+    for zone in zones.available:
+        style = "bold" if zone in zones.filled else "dim"
+        if zone == zones.default:
+            style += " underline"
+        parts.append(Text(zone, style))
+    return Text(", ").join(parts)
 
 
 def build_outline(deck: Deck, project_dir: Path, deck_path: Path) -> DeckOutline:
@@ -180,7 +234,6 @@ def build_outline(deck: Deck, project_dir: Path, deck_path: Path) -> DeckOutline
         )
 
     return DeckOutline(
-        api=API_VERSION,
         project_dir=project_dir.as_posix(),
         deck_file=_display_path(deck_path, project_dir),
         title=resolve_deck_title(deck, project_dir),
@@ -188,6 +241,8 @@ def build_outline(deck: Deck, project_dir: Path, deck_path: Path) -> DeckOutline
         mode=deck.effective_mode,
         transition=_value_outline(deck.transition),
         overlays=_overlay_srcs(deck.overlays),
+        font_size=deck.font_size,
+        embed_fonts=deck.embed_fonts,
         slides=slides,
     )
 
@@ -235,13 +290,14 @@ class _SlideOutliner:
             name=slide.name,
             title=title,
             visible=slide.visible,
-            svg=reference_text(slide.svg) if slide.svg is not None else None,
+            svg=_written_reference(slide.svg) if slide.svg is not None else None,
             path=path,
             parents=parents,
             md=md,
             notes=notes,
             transition=_value_outline(slide.transition),
             overlays=_overlay_srcs(slide.overlays),
+            font_size=slide.font_size,
             zones=zones,
             cues=[self._cue_outline(cue) for cue in slide.animations],
             defined_at=self._span(source_location(slide)),
@@ -365,20 +421,30 @@ def _zone_names(zone_ids: Iterable[str]) -> list[str]:
 def _overlay_srcs(
     overlays: Sequence[Overlay | Path | str] | None,
 ) -> list[str] | None:
-    return None if overlays is None else [reference_text(o) for o in overlays]
+    return None if overlays is None else [_written_reference(o) for o in overlays]
+
+
+def _written_reference(reference: ComposableSvg | Path | str) -> str:
+    """The reference as a request takes it, where only a slash tells a path."""
+    text = reference_text(reference)
+    source = reference.src if isinstance(reference, ComposableSvg) else reference
+    is_bare_path = isinstance(source, Path) and "/" not in text
+    return f"./{text}" if is_bare_path else text
 
 
 def _value_outline(value: Transition | None) -> ValueOutline | None:
     if value is None:
         return None
     set_fields: dict[str, JsonValue] = {}
-    for field in fields(value):
-        field_value = cast("object", getattr(value, field.name))
-        if field_value is None:
+    for item in fields(value):
+        if not item.init:
             continue
-        set_fields[field.name] = (
+        field_value = cast("object", getattr(value, item.name))
+        if isinstance(field_value, Enum):
+            field_value = cast("object", field_value.value)
+        set_fields[item.name] = (
             field_value
-            if isinstance(field_value, str | int | float | bool)
+            if field_value is None or isinstance(field_value, str | int | float | bool)
             else str(field_value)
         )
     return ValueOutline(type=type(value).__name__, fields=set_fields)

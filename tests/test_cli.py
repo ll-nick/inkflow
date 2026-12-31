@@ -441,15 +441,30 @@ class TestDeckShow:
     def test_table_lists_each_slide(self, runner: CliRunner) -> None:
         result = runner.invoke(main, ["deck", "show"])
         assert result.exit_code == 0
-        assert "slides/01.svg" in result.output
-        assert "theme inkflow · dark" in result.output
+        assert "slides/01.svg" in result.stdout
+        assert "theme inkflow · dark" in result.stdout
+
+    @pytest.mark.usefixtures("project")
+    def test_brackets_and_errors_are_shown_as_written(self, runner: CliRunner) -> None:
+        Path("deck.py").write_text(
+            "from inkflow import Deck, Slide\n"
+            + "def main():\n"
+            + "    slides = [Slide('gone'), Slide('01', visible=False)]\n"
+            + "    return Deck(slides, title='[bold]Talk')\n",
+            encoding="utf-8",
+        )
+        result = runner.invoke(main, ["deck", "show"])
+        assert result.exit_code == 0
+        assert "[bold]Talk" in result.stdout
+        assert "hidden" in result.stdout
+        assert "error  gone  " in result.stdout
 
     @pytest.mark.usefixtures("project")
     def test_json_goes_to_stdout(self, runner: CliRunner) -> None:
         result = runner.invoke(main, ["deck", "show", "--json"])
         assert result.exit_code == 0
         document = cast("dict[str, object]", json.loads(result.stdout))
-        assert document["api"] == "v0"
+        assert (document["api"], document["op"]) == ("v0", "deck.show")
         slides = cast("list[dict[str, object]]", document["slides"])
         assert [(slide["name"], slide["svg"]) for slide in slides] == [("01", None)]
 

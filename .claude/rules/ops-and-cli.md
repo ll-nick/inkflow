@@ -115,6 +115,8 @@ and names layouts outside the project `builtin:x` or `theme:x`, never by install
 # CLI
 
 - **A typed value is one text in the grammar of the Markdown reveals**: `"Push direction=right"`.
+  Only the command line has this text. A request holds the value as `deck show --json` prints it,
+  so that an editor can send back what it read.
   `parameters.py` reads both and returns the problems.
   Markdown logs them so that a typo does not stop a talk, a command refuses.
 - File commands come from the op registry. Hand-written commands join a noun group via `command_group`.
