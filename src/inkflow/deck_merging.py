@@ -1,10 +1,11 @@
 """Merge edits into the code of ``deck.py`` where it is written out.
 
 A deck made by ``Deck(slides=[...])`` has one entry per slide there, except for starred
-ones. `DeckDraft.merged` moves, removes or adds the text of an entry, runs the result
-and compares the decks. Whatever else uses that list changes too, as it does when the
-author edits it. Any other edit stays in ``EDITS``, which works for every deck, so this
-never has to handle every way a deck can be written.
+ones. `DeckDraft.merged` moves, removes or adds the text of an entry, or changes the
+arguments of a call. Then it runs the result and compares the decks. Whatever else uses
+that code changes too, as it does when the author edits it. Any other edit stays in
+``EDITS``, which works for every deck, so this never has to handle every way a deck can
+be written.
 """
 
 from __future__ import annotations
@@ -19,7 +20,14 @@ from dataclasses import dataclass
 from typing import TypeAlias, cast
 
 from inkflow.call_text import CallText, MergeError
-from inkflow.code_layout import INDENT, Bracketed, Node, lay_out, on_one_line
+from inkflow.code_layout import (
+    INDENT,
+    LINE_WIDTH,
+    Bracketed,
+    Node,
+    lay_out,
+    on_one_line,
+)
 from inkflow.deck_writer import (
     DeckModule,
     Import,
@@ -32,6 +40,9 @@ from inkflow.deck_writer import (
 )
 from inkflow.edits import (
     Add,
+    Change,
+    ChangeDeck,
+    ChangeSlide,
     Edit,
     Move,
     Remove,
@@ -70,19 +81,33 @@ class DeckDraft:
         return self.module.with_edits(self.pending)
 
     def recorded(self, edit: Edit) -> DeckDraft:
-        """The draft with ``edit`` added to ``EDITS``.
+        """The draft with ``edit`` added to ``EDITS``, and without what it makes
+        pointless there."""
+        if isinstance(edit, Remove):
+            return self._with_removal(edit)
+        if not isinstance(edit, Change):
+            return dataclasses.replace(self, pending=(*self.pending, edit))
+        kept = tuple(older for older in self.pending if not _is_replaced(older, edit))
+        without = dataclasses.replace(self, pending=kept)
+        # A reset can take back all that the older ones changed.
+        if without.deck == edit.apply(self.deck):
+            return without
+        return dataclasses.replace(self, pending=(*kept, edit))
+
+    def _with_removal(self, remove: Remove) -> DeckDraft:
+        """The draft with ``remove`` added to ``EDITS``.
 
         Removing a slide that only ``EDITS`` adds takes out its entries instead, unless
         another one needs it. A `Remove` left behind would hide a slide that the author
         gives the same name later.
         """
-        name = edit.changed_slide
+        name = remove.slide
         others = tuple(other for other in self.pending if other.changed_slide != name)
         is_in_code = name in {slide.name for slide in self.module.unedited_deck.slides}
         is_needed = any(name in other.slides_needed for other in others)
-        if isinstance(edit, Remove) and not is_in_code and not is_needed:
+        if not is_in_code and not is_needed:
             return dataclasses.replace(self, pending=others)
-        return dataclasses.replace(self, pending=(*self.pending, edit))
+        return dataclasses.replace(self, pending=(*self.pending, remove))
 
     def merged(self, edit: Edit, copy_of: str | None = None) -> DeckDraft:
         """The draft with ``edit`` made in the code, or a `MergeError`.
@@ -105,6 +130,12 @@ class DeckDraft:
             if entry.edit is edit:
                 raise MergeError(entry.problem.message)
         index = next(i for i, other in enumerate(self.pending) if other is edit)
+        if isinstance(edit, Change):
+            others = (*self.pending[:index], *self.pending[index + 1 :])
+            without = dataclasses.replace(self, pending=others)
+            # The author can have made the change in the code since.
+            if without.deck == self.deck:
+                return without
         return self._merged(
             edit, self.pending[:index], self.pending[index + 1 :], self.deck
         )
@@ -125,6 +156,8 @@ class DeckDraft:
                 source = self.module.source
                 if type(edit) is Add:
                     change = _Insertion.of(edit, self.module, copy_of)
+                elif isinstance(edit, Change):
+                    change = _ChangedCall.of(edit, self.module)
                 else:
                     change = _SlideList.holding(edit, self.module)
                 changed = add_imports(change.with_edit(source), change.imports)
@@ -157,9 +190,13 @@ class DeckDraft:
 
 def _is_replaced(older: Edit, edit: Edit) -> bool:
     """Whether ``edit`` makes ``older`` pointless, as the new place of a slide does."""
-    if older.changed_slide != edit.changed_slide or isinstance(edit, Add):
+    if older.changed_slide != edit.changed_slide:
         return False
-    return isinstance(edit, Remove) or not isinstance(older, Add)
+    if isinstance(older, Change) and isinstance(edit, Change):
+        return older.changes.keys() <= edit.changes.keys()
+    return isinstance(edit, Remove) or (
+        isinstance(older, Move) and isinstance(edit, Move)
+    )
 
 
 def _are_equal(deck: Deck, other: Deck) -> bool:
@@ -184,14 +221,20 @@ def _constructor_span(value: object, module: DeckModule) -> _Span | None:
     return (location.line, location.column, location.end_line, location.end_column)
 
 
-def _slide_list(module: DeckModule) -> ast.List:
-    """The list in the ``Deck(slides=[...])`` that made the deck."""
+def _deck_call(module: DeckModule) -> ast.Call:
+    """The ``Deck(...)`` that made the deck."""
     span = _constructor_span(module.unedited_deck, module)
     for call in ast.walk(ast.parse(module.source)):
         if isinstance(call, ast.Call) and _span_of(call) == span:
-            for keyword in call.keywords:
-                if keyword.arg == "slides" and isinstance(keyword.value, ast.List):
-                    return keyword.value
+            return call
+    raise MergeError("the deck is not made by a `Deck(...)` in deck.py")
+
+
+def _slide_list(module: DeckModule) -> ast.List:
+    """The list in the ``Deck(slides=[...])`` that made the deck."""
+    for keyword in _deck_call(module).keywords:
+        if keyword.arg == "slides" and isinstance(keyword.value, ast.List):
+            return keyword.value
     raise MergeError("the deck is not made by a `Deck(slides=[...])` in deck.py")
 
 
@@ -301,7 +344,7 @@ class _SlideList:
     @classmethod
     def holding(cls, edit: Edit, module: DeckModule) -> _SlideList:
         """The list that ``edit`` changes."""
-        if type(edit) not in (Move, Remove):
+        if type(edit) is not Move and type(edit) is not Remove:
             raise MergeError(f"edits.{type(edit).__name__} is never merged")
         deck = module.unedited_deck
         _check_code_has_slides(edit, deck)
@@ -405,10 +448,8 @@ class _Insertion:
         line = _whole_line(self.display, lines)
         entries: list[Node] = list(line.items)
         entries.insert(self.at, self.entry.node)
-        opening = line.opening.lstrip()
-        indent = line.opening.removesuffix(opening)
-        widened = Bracketed(opening, tuple(entries), line.closing.rstrip("\n"))
-        return [*lines[:row], *_ended(lay_out(widened, indent)), *lines[row + 1 :]]
+        widened = dataclasses.replace(line, items=tuple(entries))
+        return [*lines[:row], *_line_laid_out(widened), *lines[row + 1 :]]
 
     def _with_own_lines(self, lines: list[str]) -> list[str]:
         blocks = _blocks(self.display, lines)
@@ -422,6 +463,14 @@ class _Insertion:
             indent = closing.removesuffix(closing.lstrip()) + INDENT
         new = _ended(lay_out(self.entry.node, indent, ","))
         return [*lines[:row], *new, *lines[row:]]
+
+
+def _line_laid_out(line: Bracketed) -> list[str]:
+    """The lines for ``line``, which has the code around the bracket in it."""
+    opening = line.opening.lstrip()
+    closing = line.closing.rstrip("\n")
+    indent = line.opening.removesuffix(opening)
+    return _ended(lay_out(Bracketed(opening, line.items, closing), indent))
 
 
 def _ended(lines: list[str]) -> list[str]:
@@ -455,7 +504,7 @@ def _slide_call(name: str, module: DeckModule) -> tuple[ast.Call, Slide]:
 
 def _changed_text(
     call: ast.Call,
-    made: Slide,
+    made: Slide | Deck,
     changes: Mapping[str, object],
     module: DeckModule,
 ) -> tuple[CallText, frozenset[Import]]:
@@ -472,9 +521,64 @@ def _changed_text(
         ):
             text = text.without_argument(name, on_one_line(code.node))
             continue
-        text = text.with_argument(name, on_one_line(code.node))
+        # Behind the long list of slides, a setting of the deck would be hard to find.
+        text = text.with_argument(name, on_one_line(code.node), in_front_of="slides")
         imports |= code.imports
     return text, imports
+
+
+@dataclass(frozen=True)
+class _ChangedCall:
+    """The call that makes a slide or the deck, with other arguments."""
+
+    call: ast.Call
+    text: CallText
+    imports: frozenset[Import]
+    display: ast.List | None
+    """The list that a slide is in."""
+
+    @classmethod
+    def of(cls, edit: Change, module: DeckModule) -> _ChangedCall:
+        _check_code_has_slides(edit, module.unedited_deck)
+        display = None
+        if type(edit) is ChangeSlide:
+            call, made = _slide_call(edit.slide, module)
+            display = _slide_list(module)
+        elif type(edit) is ChangeDeck:
+            call, made = _deck_call(module), module.unedited_deck
+        else:
+            raise MergeError(f"edits.{type(edit).__name__} is never merged")
+        text, imports = _changed_text(call, made, edit.changes, module)
+        if text.text == ast.get_source_segment(module.source, call):
+            raise MergeError("there is nothing to change in the code")
+        return cls(call, text, imports, display)
+
+    def with_edit(self, source: str) -> str:
+        lines = split_lines(source)
+        first, last = self.call.lineno - 1, cast("int", self.call.end_lineno)
+        before, _ = split_at(lines[first], self.call.col_offset)
+        _, after = split_at(lines[last - 1], cast("int", self.call.end_col_offset))
+        new = [before + self.text.text + after]
+        if "\n" not in self.text.text and len(new[0].rstrip("\n")) > LINE_WIDTH:
+            new = _line_laid_out(self._split_line(lines, before, after))
+        return "".join([*lines[:first], *new, *lines[last:]])
+
+    def _split_line(self, lines: list[str], before: str, after: str) -> Bracketed:
+        """The line of the call, taken apart where it is split best."""
+        call = self.text.split
+        if self.display is None or self.display.lineno != self.display.end_lineno:
+            return Bracketed(before + call.opening, call.items, call.closing + after)
+        line = _whole_line(self.display, lines)
+        index = next(
+            index
+            for index, entry in enumerate(self.display.elts)
+            if _span_of(entry) == _span_of(self.call)
+        )
+        items = (*line.items[:index], call, *line.items[index + 1 :])
+        return dataclasses.replace(line, items=items)
+
+    def comments_removed(self, _source: str) -> list[str]:
+        return []
 
 
 def _copied_entry(original_name: str, copied: Slide, module: DeckModule) -> ValueCode:

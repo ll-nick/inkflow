@@ -18,6 +18,7 @@ from inkflow.deck_merging import DeckDraft, MergeError
 from inkflow.deck_writer import DeckModule, WriteError
 from inkflow.edits import (
     Add,
+    Change,
     Edit,
     Remove,
     SlideProblem,
@@ -71,7 +72,7 @@ def plan_edits(
         if problem is not None:
             raise _not_found(problem, deck, module)
         deck = edit.apply(deck)
-    if _same_slides(module.deck, deck):
+    if deck == module.deck:
         return ChangeSet(f"{summary}: the deck is like that already")
     draft = draft_of(module)
     reasons: list[str] = []
@@ -80,12 +81,20 @@ def plan_edits(
         try:
             draft = draft.merged(edit, copy_of)
             is_in_code = True
+            continue
         except MergeError as exc:
-            draft = draft.recorded(edit)
-            if edit in draft.pending:
-                reasons.append(str(exc))
-            else:
-                is_taken_out = True
+            left, problems = edit, [str(exc)]
+        if isinstance(edit, Change) and len(edit.changes) > 1:
+            before = draft
+            draft, left, problems = _merged_one_by_one(edit, draft)
+            is_in_code = is_in_code or draft is not before
+            if not problems:
+                continue
+        draft = draft.recorded(left)
+        if left in draft.pending:
+            reasons += problems
+        else:
+            is_taken_out = True
     details: list[str] = []
     if reasons:
         place = "changed in the code and in EDITS" if is_in_code else "added to EDITS"
@@ -99,6 +108,30 @@ def plan_edits(
     changes = plan_write(draft, module, summary, "; ".join(details))
     # A running server reloads on deck.py, and should find the files then.
     return ChangeSet(changes.summary, (*new_files, *changes.edits))
+
+
+def _merged_one_by_one(
+    change: Change, draft: DeckDraft
+) -> tuple[DeckDraft, Change, list[str]]:
+    """The draft with the settings that can change in the code, the edit with the
+    others, and what keeps those out of the code. They cannot all change there."""
+    problems: dict[str, str] = {}
+    # What an older entry sets is named again, so that the new one can replace it.
+    listed = {
+        name
+        for older in draft.pending
+        if isinstance(older, Change) and older.changed_slide == change.changed_slide
+        for name in older.changes
+    }
+    for name in change.changes:
+        setting = change.only([name])
+        if name not in listed and setting.apply(draft.deck) == draft.deck:
+            continue
+        try:
+            draft = draft.merged(setting)
+        except MergeError as exc:
+            problems[name] = str(exc)
+    return draft, change.only(problems), list(problems.values())
 
 
 def loaded_module(context: OpContext) -> DeckModule:
@@ -135,7 +168,7 @@ def plan_write(
     except WriteError as exc:
         raise _cannot_edit(module, exc) from exc
     moot = _moot_edits(module.deck)
-    dropped = [edit.changed_slide for edit in module.edits if id(edit) in moot]
+    dropped = [str(edit.changed_slide) for edit in module.edits if id(edit) in moot]
     if dropped:
         listed = ", ".join(dict.fromkeys(dropped))
         summary += f", older edits dropped because the slide is gone: {listed}"
@@ -182,10 +215,3 @@ def _not_found(problem: SlideProblem, deck: Deck, module: DeckModule) -> OpError
         close = difflib.get_close_matches(problem.name, names, n=1)
         reason = f", did you mean {close[0]!r}?" if close else ""
     return OpError(problem.message + reason)
-
-
-def _same_slides(before: Deck, after: Deck) -> bool:
-    # An edit never changes a slide in place, so a changed one is another object.
-    return [id(slide) for slide in before.slides] == [
-        id(slide) for slide in after.slides
-    ]

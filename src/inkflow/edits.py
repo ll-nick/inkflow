@@ -10,6 +10,8 @@ from inkflow import Deck, Slide, edits
 
 EDITS = [
     edits.Add(Slide("outlook", svg="content"), after="summary"),
+    edits.ChangeDeck(font_size=32),
+    edits.ChangeSlide("summary", title="In short", visible=False),
     edits.Move("summary", after="intro"),
     edits.Remove("backup"),
 ]
@@ -20,7 +22,8 @@ def main() -> Deck:
     return build_deck()
 ```
 
-Edits are applied in order, and each one says by name which slide it changes.
+Edits are applied in order, and each one says by name which slide it changes. Only
+``ChangeDeck`` is about the deck itself.
 
 An edit whose slide is missing, or whose name several slides have, is skipped with a
 warning, and ``inkflow verify`` reports it as an error. So is an ``Add`` whose slide has
@@ -32,20 +35,28 @@ next time it writes the list.
 from __future__ import annotations
 
 import copy
+import enum
 import functools
 from abc import ABC, abstractmethod
-from collections.abc import Callable, Sequence
-from dataclasses import dataclass
-from typing import ParamSpec, cast
+from collections.abc import Callable, Collection, Mapping, Sequence
+from dataclasses import KW_ONLY, dataclass, fields
+from pathlib import Path
+from typing import Final, ParamSpec, Self, TypeVar, cast
 
 from typing_extensions import override
 
+from inkflow.enums import ColorMode
 from inkflow.logging import logger
 from inkflow.manifest import Deck, Slide
-from inkflow.provenance import SourceTracked, source_location
+from inkflow.provenance import DeckError, SourceTracked, source_location
+from inkflow.references import Layout, Overlay
+from inkflow.transitions import Transition
 
 __all__ = [
     "Add",
+    "Change",
+    "ChangeDeck",
+    "ChangeSlide",
     "Edit",
     "Move",
     "Remove",
@@ -53,6 +64,7 @@ __all__ = [
 ]
 
 P = ParamSpec("P")
+_ChangedT = TypeVar("_ChangedT", bound=Slide | Deck)
 
 # Plain attributes, not dataclass fields, so they stay out of the deck's own data.
 _SKIPPED = "_inkflow_skipped_edits"
@@ -66,8 +78,8 @@ class Edit(SourceTracked, ABC):
 
     @property
     @abstractmethod
-    def changed_slide(self) -> str:
-        """The name of the slide that the edit adds, moves or removes."""
+    def changed_slide(self) -> str | None:
+        """The name of the slide that the edit is about, None for the deck itself."""
 
     @property
     @abstractmethod
@@ -180,6 +192,117 @@ class Add(Edit):
         return _with_slides(deck, slides)
 
 
+class Unchanged(enum.Enum):
+    """Marks a setting that an edit does not change, because ``None`` is a value."""
+
+    UNCHANGED = "unchanged"
+
+
+UNCHANGED: Final = Unchanged.UNCHANGED
+
+
+class Change(Edit, ABC):
+    """Base class of the edits that change settings. What they are not given stays."""
+
+    @property
+    def changes(self) -> dict[str, object]:
+        """The new values by the name of the setting."""
+        values = {
+            field.name: cast("object", getattr(self, field.name))
+            for field in fields(self)
+            if field.kw_only
+        }
+        return {name: v for name, v in values.items() if v is not UNCHANGED}
+
+    def only(self, names: Collection[str]) -> Self:
+        """This edit with nothing but the settings called ``names``."""
+        result = copy.copy(self)
+        for name in self.changes.keys() - set(names):
+            object.__setattr__(result, name, UNCHANGED)
+        return result
+
+    def _check(self, target: Slide | Deck) -> None:
+        """Refuse what ``target`` cannot have, naming the line of this edit."""
+        try:
+            _with_settings(target, self.changes).__post_init__()
+        except DeckError as exc:
+            raise DeckError(exc.problem, self) from None
+
+
+@dataclass(frozen=True)
+class ChangeSlide(Change):
+    """Change settings of a slide. They are the fields of ``Slide`` with that name."""
+
+    slide: str
+    """The name of the slide to change."""
+    _: KW_ONLY
+    svg: Layout | Path | str | Unchanged | None = UNCHANGED
+    md: Path | str | Unchanged | None = UNCHANGED
+    notes: Path | str | Unchanged | None = UNCHANGED
+    title: str | Unchanged | None = UNCHANGED
+    transition: Transition | Unchanged | None = UNCHANGED
+    overlays: Sequence[Overlay | Path | str] | Unchanged | None = UNCHANGED
+    visible: bool | Unchanged = UNCHANGED
+    font_size: int | Unchanged | None = UNCHANGED
+
+    def __post_init__(self) -> None:
+        self._check(Slide("x"))
+
+    @property
+    @override
+    def changed_slide(self) -> str:
+        return self.slide
+
+    @property
+    @override
+    def slides_needed(self) -> tuple[str, ...]:
+        return (self.slide,)
+
+    @override
+    def apply(self, deck: Deck) -> Deck:
+        slides = list(deck.slides)
+        position = _position(slides, self.slide)
+        slides[position] = _with_settings(slides[position], self.changes)
+        return _with_slides(deck, slides)
+
+
+@dataclass(frozen=True)
+class ChangeDeck(Change):
+    """Change settings of the deck. They are the fields of ``Deck`` with that name."""
+
+    _: KW_ONLY
+    title: str | Unchanged | None = UNCHANGED
+    transition: Transition | Unchanged | None = UNCHANGED
+    overlays: Sequence[Overlay | Path | str] | Unchanged | None = UNCHANGED
+    mode: ColorMode | Unchanged | None = UNCHANGED
+    font_size: int | Unchanged | None = UNCHANGED
+    embed_fonts: bool | Unchanged = UNCHANGED
+
+    def __post_init__(self) -> None:
+        self._check(Deck())
+
+    @property
+    @override
+    def changed_slide(self) -> None:
+        return None
+
+    @property
+    @override
+    def slides_needed(self) -> tuple[str, ...]:
+        return ()
+
+    @override
+    def apply(self, deck: Deck) -> Deck:
+        return _with_settings(deck, self.changes)
+
+
+def _with_settings(target: _ChangedT, settings: Mapping[str, object]) -> _ChangedT:
+    changed = copy.copy(target)
+    for name, value in settings.items():
+        setattr(changed, name, value)
+    return changed
+
+
 def _position(slides: Sequence[Slide], name: str) -> int:
     names = [slide.name for slide in slides]
     if names.count(name) != 1:
@@ -275,8 +398,8 @@ def edited(deck: Deck, edits: Sequence[Edit]) -> Deck:
         if problem is None:
             result = edit.apply(result)
             continue
-        own_problem = lookup_problem(edit.changed_slide, result)
-        moot = (own_problem is None or own_problem.count == 0) and any(
+        count = [slide.name for slide in result.slides].count(edit.changed_slide or "")
+        moot = count <= 1 and any(
             isinstance(later, Remove) and later.slide == edit.changed_slide
             for later in edits[index:]
         )
