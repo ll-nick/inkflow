@@ -202,6 +202,7 @@ stops every command with a message that names the line.
 **Warnings** are things that are probably wrong:
 animation steps that are not contiguous from 1,
 a zone id declared twice after composition,
+a parameter of a [Markdown marker](steps.md#choosing-the-animation-with-type) that does not fit,
 a layout that gets no content,
 a missing overlay in `Deck(overlays=...)`, even if no slide shows it,
 an `inkflow:preview-overlays` attribute that names a missing overlay,

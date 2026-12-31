@@ -10,14 +10,19 @@ from lxml import etree
 from inkflow.animations import Animation, FadeIn
 from inkflow.assets import AssetSource
 from inkflow.enums import Trigger
-from inkflow.logging import logger
 from inkflow.manifest import Media, TextBox, Video, ZoneContent
 from inkflow.markdown import (
     html_fragment_to_xml,
     markdown_to_html,
     render_md_with_steps,
 )
-from inkflow.parameters import NAME, VALUE, read_parameters, split_parameters
+from inkflow.parameters import (
+    NAME,
+    VALUE,
+    ReadParameters,
+    read_parameters,
+    split_parameters,
+)
 from inkflow.references import reference_text
 from inkflow.steps import StepResolver
 from inkflow.svgio import SvgElement
@@ -156,13 +161,6 @@ def _all_animation_subclasses() -> Iterator[type[Animation]]:
         stack.extend(cls.__subclasses__())
 
 
-def _resolve_animation_type(name: str) -> type[Animation]:
-    for cls in _all_animation_subclasses():
-        if cls.__name__ == name:
-            return cls
-    raise ValueError(f"unknown animation type {name!r}")
-
-
 def _resolve_reveal(params: _ParamMap) -> _RevealSpec:
     """Turn a marker's params into a ``(type, kwargs)`` reveal spec.
 
@@ -170,27 +168,36 @@ def _resolve_reveal(params: _ParamMap) -> _RevealSpec:
     params become coerced constructor kwargs. Both ``::step::`` and ``::steps::``
     resolve through here, so their grammar is identical.
     """
+    cls, read = _read_reveal(params)
+    return cls, read.values
+
+
+def _read_reveal(params: _ParamMap) -> tuple[type[Animation], ReadParameters]:
     named = dict(params)
-    type_name = named.pop("type", None)
-    try:
-        cls: type[Animation] = (
-            _resolve_animation_type(type_name) if type_name else FadeIn
-        )
-    except ValueError:
-        logger.warning(f"unknown animation type {type_name!r}; using FadeIn")
-        cls = FadeIn
-    return cls, _read_marker(cls, named, bound="element")
+    type_name = named.pop("type", FadeIn.__name__)
+    types = {cls.__name__: cls for cls in _all_animation_subclasses()}
+    cls = types.get(type_name, FadeIn)
+    read = read_parameters(cls, named, bound=("element",))
+    if type_name not in types:
+        problem = f"there is no animation {type_name!r}, FadeIn is used"
+        read = replace(read, problems=[problem, *read.problems])
+    return cls, read
 
 
-def _read_marker(
-    owner: type[Animation | TextBox], named: _ParamMap, bound: str
-) -> dict[str, object]:
-    """The arguments for ``owner`` in a marker. ``bound`` is the field that the
-    marker's place decides. What does not fit is ignored with a warning."""
-    read = read_parameters(owner, named, bound=(bound,))
-    for problem in read.problems:
-        logger.warning(f"ignored in a Markdown marker: {problem}")
-    return read.values
+def _read_zone_params(params: _ParamMap) -> ReadParameters:
+    return read_parameters(TextBox, params, bound=("text",))
+
+
+def marker_problems(parsed: ParsedMarkdown) -> list[str]:
+    """What the markers say that does not fit, and is ignored when they are used."""
+    problems: list[str] = []
+    for zone in dict.fromkeys([*parsed.params, *parsed.zones]):
+        found = _read_zone_params(parsed.params.get(zone, {})).problems
+        for chunk in parsed.zones.get(zone, []):
+            if not isinstance(chunk, str):
+                found += _read_reveal(chunk.params)[1].problems
+        problems += [f"zone {zone} in the Markdown: {problem}" for problem in found]
+    return problems
 
 
 def _spec_trigger(spec: _RevealSpec) -> Trigger:
@@ -489,7 +496,7 @@ def build_slide_content(
     for zone_name, chunks in zones.items():
         html, base_step, zone_anims = chunks_to_html(chunks, base_step, ids)
         animations.extend(zone_anims)
-        settings = _read_marker(TextBox, zone_params.get(zone_name, {}), bound="text")
+        settings = _read_zone_params(zone_params.get(zone_name, {})).values
         result[f"zone-{zone_name}"] = TextBox(
             md_source.html(html),
             **settings,  # pyright: ignore[reportArgumentType]

@@ -22,6 +22,7 @@ from inkflow.zones import (
     _StepMarker,  # pyright: ignore[reportPrivateUsage]
     _StepsBlock,  # pyright: ignore[reportPrivateUsage]
     chunks_to_html,
+    marker_problems,
     parse_markdown_zones,
     steps_wrap_content,
 )
@@ -525,30 +526,37 @@ class TestMarkerGrammar:
         assert isinstance(a, _CustomGlow)
         assert a.intensity == 3.0
 
-    def test_a_quoted_value_can_have_spaces(self) -> None:
-        marker = "::step type=SlideIn distance=9 easing='cubic-bezier(0.1, 0, 1, 1)'::"
-        result = build_slide_content(f"::content::\n{marker}\nX.\n", {})
-        ((a, _),) = result.animations
+    @pytest.mark.parametrize("marker", ["step", "steps"])
+    def test_a_quoted_value_can_have_spaces(self, marker: str) -> None:
+        params = "type=SlideIn distance=9 easing='cubic-bezier(0.1, 0, 1, 1)'"
+        # Spaces behind a marker are easy to miss, and do not matter.
+        md = f"::content::\n::{marker} {params}::  \nX.\n"
+        ((a, _),) = build_slide_content(md, {}).animations
         assert isinstance(a, SlideIn)
         assert a.easing == Easing.cubic_bezier(0.1, 0, 1, 1)
         assert a.distance == 9
+        assert marker_problems(parse_markdown_zones(md)) == []
 
     def test_any_css_easing_passes(self) -> None:
         result = build_slide_content("::content::\n::step easing=steps(4)::\nX.\n", {})
         ((a, _),) = result.animations
         assert a.easing == "steps(4)"
 
-    def test_what_does_not_fit_is_ignored_with_a_warning(
-        self, caplog: pytest.LogCaptureFixture
-    ) -> None:
+    def test_what_does_not_fit_is_ignored(self) -> None:
         marker = "::step type=SlideIn speed=1 direction=in duration=fast distance=9::"
-        result = build_slide_content(f"::content::\n{marker}\nX.\n", {})
-        ((a, _),) = result.animations
+        md = f"::content::\n{marker}\nX.\n\n::steps type=Nope::\nY.\n"
+        ((a, _), _) = build_slide_content(md, {}).animations
         assert a == dataclasses.replace(SlideIn(a.element), distance=9)
-        assert "SlideIn has no 'speed'" in caplog.text
-        assert "direction cannot be 'in', only left, right, up, down" in caplog.text
-        assert "duration cannot be 'fast'" in caplog.text
-        assert "element" not in caplog.text
+        choices = "trigger, duration, easing, delay, iterations, direction, distance"
+        assert marker_problems(parse_markdown_zones(md)) == [
+            f"zone content in the Markdown: {problem}"
+            for problem in (
+                f"SlideIn has no 'speed', only {choices}",
+                "direction cannot be 'in', only left, right, up, down",
+                "duration cannot be 'fast'",
+                "there is no animation 'Nope', FadeIn is used",
+            )
+        ]
 
     def test_reserved_keys_not_forwarded(self) -> None:
         # element in a marker must not collide with the resolver-injected id; a
@@ -626,16 +634,14 @@ class TestZoneParams:
         assert isinstance(tb, TextBox)
         assert tb.align == Align.LEFT
 
-    def test_wrong_params_are_ignored_with_a_warning(
-        self, caplog: pytest.LogCaptureFixture
-    ) -> None:
-        marker = "::content align=middle algin=left text=x padding=9::"
-        result = build_slide_content(f"{marker}\n\nBody\n", {})
-        tb = result.content["zone-content"]
+    def test_wrong_params_are_ignored(self) -> None:
+        md = "::content align=middle algin=left text=x padding=9::\n\nBody\n"
+        tb = build_slide_content(md, {}).content["zone-content"]
         assert tb == TextBox("<p>Body</p>\n", padding=9)
-        assert "align cannot be 'middle', only left, center, right" in caplog.text
-        assert "TextBox has no 'algin', only align, valign, padding" in caplog.text
-        assert "TextBox has no 'text'" in caplog.text
+        align, algin, text = marker_problems(parse_markdown_zones(md))
+        assert "align cannot be 'middle', only left, center, right" in align
+        assert "TextBox has no 'algin', only align, valign, padding" in algin
+        assert "TextBox has no 'text'" in text
 
     def test_no_params_textbox_fields_are_none(self, tmp_path: Path) -> None:
         md = tmp_path / "slide.md"

@@ -108,7 +108,9 @@ def parse_transition(text: str, module: DeckModule) -> Transition:
     """A transition written like a reveal in Markdown: its type, then ``key=value``.
     The type can also be a ``type=``, as it is there."""
     words = split_parameters(text)
-    type_name = words.bare.pop(0) if words.bare else words.named.pop("type", "")
+    type_name = words.named.pop("type", None)
+    if type_name is None:
+        type_name = words.bare.pop(0) if words.bare else ""
     types = _transition_types(module)
     transition_type = types.get(type_name)
     if transition_type is None:

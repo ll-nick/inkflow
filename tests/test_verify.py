@@ -185,6 +185,19 @@ class TestVerifyZones:
         issues = verify_slide(slide, tmp_path, None, _preview(tmp_path))
         assert any("zone #zone-nonexistent not found" in msg for _, msg in issues)
 
+    def test_marker_parameter_that_does_not_fit_is_a_warning(
+        self, tmp_path: Path
+    ) -> None:
+        layout = self._write_layout(tmp_path)
+        md = "::content align=middle::\nOne\n\n::step speed=2::\nTwo\n"
+        slide = Slide("x", svg=layout, md=md)
+
+        issues = verify_slide(slide, tmp_path, None, _preview(tmp_path))
+
+        zone, step = (msg for level, msg in issues if level == "warn")
+        assert "zone content in the Markdown: align cannot be 'middle'" in zone
+        assert "zone content in the Markdown: FadeIn has no 'speed'" in step
+
     def test_zone_from_slide_zones_present_in_svg_no_error(
         self, tmp_path: Path
     ) -> None:

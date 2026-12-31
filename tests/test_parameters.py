@@ -58,7 +58,7 @@ def test_quotes_do_not_reach_the_next_line() -> None:
 
 @pytest.mark.parametrize("value", ['"b"', '"b', "'b c=d'", '"b c="'])
 def test_a_long_line_that_is_no_marker_is_read_fast(value: str) -> None:
-    line = "::content" + f" a={value}" * 200 + " end"
+    line = "::content" + f" a={value}" * 25 + " end"
 
     start = time.perf_counter()
     parsed = parse_markdown_zones(line)

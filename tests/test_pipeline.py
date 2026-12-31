@@ -913,6 +913,20 @@ class TestParseMarkdownOnce:
         assert len(calls) == 2
 
 
+def test_a_marker_parameter_that_does_not_fit_names_the_slide(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    (tmp_path / "slides").mkdir()
+    (tmp_path / "slides" / "a.svg").write_text(_LAYOUT_SVG, encoding="utf-8")
+    deck = Deck(slides=[Slide("a", md="::content align=middle::\nText")])
+
+    _ = process_deck(deck, tmp_path, tmp_path / "deck.py")
+
+    (warning,) = (r for r in caplog.records if r.levelno == logging.WARNING)
+    message = "a: zone content in the Markdown: align cannot be 'middle', only left"
+    assert warning.getMessage().startswith(message)
+
+
 class TestSlideSvg:
     def test_cleaned_round_trips(self, tmp_path: Path) -> None:
         from inkflow.clean import clean_inkscape_tree
