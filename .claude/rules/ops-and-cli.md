@@ -72,7 +72,7 @@ That works however the slides are built, as long as `deck.py` has a top-level `d
   New code only has to be readable: one line if that is short, otherwise one item per line.
   An edit is never refused because of how the result looks.
 - For the same reason nothing is tidied up.
-  Unused imports are left to the author's linter.
+  Unused imports and doubled blank lines are left to the author's linter and formatter.
 - A new entry is written with `value_code`.
   A duplicate repeats the text of the original if that is a `Slide(...)` call,
   so that shared constants stay shared.

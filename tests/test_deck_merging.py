@@ -112,20 +112,28 @@ class TestMerged:
         )
 
     @pytest.mark.parametrize(
-        ("name", "expected"),
+        ("edit", "expected"),
         [
-            ("a", 'Slide("b"),\n\nSlide("c"),\n'),
-            ("b", 'Slide("a"),\n\nSlide("c"),\n'),
-            ("c", 'Slide("a"),\n\nSlide("b"),\n'),
+            (edits.Remove("b"), 'Slide("a"),\n\n\nSlide("c"),\n'),
+            (
+                edits.Move("b", before="a"),
+                'Slide("b"),\nSlide("a"),\n\n\nSlide("c"),\n',
+            ),
+            (
+                edits.Move("b", after="c"),
+                'Slide("a"),\n\n\nSlide("c"),\nSlide("b"),\n',
+            ),
         ],
+        ids=repr,
     )
-    def test_blank_lines_around_a_removed_slide_do_not_add_up(
-        self, name: str, expected: str, tmp_path: Path
+    def test_blank_lines_around_a_slide_stay_when_it_goes(
+        self, edit: Edit, expected: str, tmp_path: Path
     ) -> None:
-        entries = 'Slide("a"),\n\nSlide("b"),\n\nSlide("c"),\n'
-        module = _load(tmp_path, _in_main(entries))
+        module = _load(
+            tmp_path, _in_main('Slide("a"),\n\nSlide("b"),\n\nSlide("c"),\n')
+        )
 
-        draft = _draft(module).merged(edits.Remove(name))
+        draft = _draft(module).merged(edit)
 
         assert draft.module.source == _in_main(expected)
 

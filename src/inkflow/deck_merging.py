@@ -335,26 +335,15 @@ class _SlideList:
         cut = blocks[self.index]
         moved = lines[cut.start : cut.stop]
         others = [block for block in blocks if block is not cut]
-        # Blank lines that the entry separated from the bracket or from each other.
-        start, stop = cut.start, cut.stop
-        first, last = self.display.lineno, cast("int", self.display.end_lineno) - 1
-        while (
-            stop < last
-            and not lines[stop].strip()
-            and (start == first or not lines[start - 1].strip())
-        ):
-            stop += 1
-        while stop == last and start > first and not lines[start - 1].strip():
-            start -= 1
         if self.target is None:
-            return [*lines[:start], *lines[stop:]]
+            return [*lines[: cut.start], *lines[cut.stop :]]
         if self.is_after:
             at = others[self.target - 1].stop
         else:
             at = others[self.target].start
-        if at <= start:
-            return [*lines[:at], *moved, *lines[at:start], *lines[stop:]]
-        return [*lines[:start], *lines[stop:at], *moved, *lines[at:]]
+        if at <= cut.start:
+            return [*lines[:at], *moved, *lines[at : cut.start], *lines[cut.stop :]]
+        return [*lines[: cut.start], *lines[cut.stop : at], *moved, *lines[at:]]
 
     def comments_removed(self, source: str) -> list[str]:
         """The comments that go with the removed entry, none for a move."""
