@@ -180,26 +180,39 @@ class TestAdd:
         entry = 'edits.Add(Slide("summary", svg="content"), after="intro"),'
         assert f"EDITS = [\n    {entry}\n]" in _source()
 
+    @pytest.mark.parametrize("has_edits", [False, True])
+    def test_what_an_entry_in_edits_needs_is_imported(self, has_edits: bool) -> None:
+        _in_a_loop()
+        if has_edits:
+            _ = _run("move", "outro", "--before", "intro")
+        assert "Path" not in _source()
+
+        _ = _run("add", "new", "--svg", "content", "--md", "slides/summary.md")
+
+        assert "from pathlib import Path\n" in _source()
+        assert _names()[-1] == "new"
+
     def test_removing_it_again_leaves_no_edits(self) -> None:
         _in_a_loop()
-        before = _source()
         _ = _run("add", "summary", "--svg", "content")
+        _ = _run("move", "summary", "--after", "intro")
 
         output = _run("remove", "summary")
 
         assert "deck.py: taken out of EDITS" in output
-        assert _source() == before
+        assert "added to EDITS" not in output
+        assert "EDITS" not in _source()
+        assert _names() == ["intro", "outro"]
 
     @pytest.mark.parametrize("names", [("one", "two"), ("two", "one")])
     def test_removing_slides_that_need_each_other(self, names: tuple[str, str]) -> None:
         _in_a_loop()
-        before = _source()
         _ = _run("add", "one", "--svg", "frame", "--after", "intro")
         _ = _run("add", "two", "--svg", "frame", "--after", "one")
 
         _ = _run("remove", *names)
 
-        assert _source() == before
+        assert _names() == ["intro", "outro"]
 
     @pytest.mark.parametrize(
         ("args", "message"),

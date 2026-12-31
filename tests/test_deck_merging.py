@@ -112,20 +112,28 @@ class TestMerged:
         )
 
     @pytest.mark.parametrize(
-        ("name", "expected"),
+        ("edit", "expected"),
         [
-            ("a", 'Slide("b"),\n\nSlide("c"),\n'),
-            ("b", 'Slide("a"),\n\nSlide("c"),\n'),
-            ("c", 'Slide("a"),\n\nSlide("b"),\n'),
+            (edits.Remove("b"), 'Slide("a"),\n\n\nSlide("c"),\n'),
+            (
+                edits.Move("b", before="a"),
+                'Slide("b"),\nSlide("a"),\n\n\nSlide("c"),\n',
+            ),
+            (
+                edits.Move("b", after="c"),
+                'Slide("a"),\n\n\nSlide("c"),\nSlide("b"),\n',
+            ),
         ],
+        ids=repr,
     )
-    def test_blank_lines_around_a_removed_slide_do_not_add_up(
-        self, name: str, expected: str, tmp_path: Path
+    def test_blank_lines_around_a_slide_stay_when_it_goes(
+        self, edit: Edit, expected: str, tmp_path: Path
     ) -> None:
-        entries = 'Slide("a"),\n\nSlide("b"),\n\nSlide("c"),\n'
-        module = _load(tmp_path, _in_main(entries))
+        module = _load(
+            tmp_path, _in_main('Slide("a"),\n\nSlide("b"),\n\nSlide("c"),\n')
+        )
 
-        draft = _draft(module).merged(edits.Remove(name))
+        draft = _draft(module).merged(edit)
 
         assert draft.module.source == _in_main(expected)
 
@@ -205,37 +213,15 @@ class TestMerged:
         expected = _in_main('Slide("b"),\n').replace("\n", newline)
         assert draft.text == "\ufeff" + expected
 
-    def test_an_import_that_only_the_removed_slide_used_goes(
+    def test_an_import_that_only_the_removed_slide_used_stays(
         self, tmp_path: Path
     ) -> None:
-        source = _in_main(
-            'Slide("a", svg=Path("a.svg"), transition=transitions.Cut()),\n'
-            + 'Slide("b"),\n'
-        ).replace("Deck, Slide", "Deck, Slide, transitions", 1)
-        source = "from pathlib import Path\n\n" + source
+        removed = 'Slide("a", svg=Path("a.svg")),\n'
+        source = "from pathlib import Path\n\n" + _in_main(f'{removed}Slide("b"),\n')
 
         draft = _draft(_load(tmp_path, source)).merged(edits.Remove("a"))
 
-        assert draft.module.source == _in_main('Slide("b"),\n')
-
-    def test_a_deck_that_imports_the_whole_package(self, tmp_path: Path) -> None:
-        def source(slides: str, path_import: str = "") -> str:
-            return (
-                path_import
-                + "import inkflow\n\n\n"
-                + "def main() -> inkflow.Deck:\n"
-                + "    return inkflow.Deck(\n        slides=[\n"
-                + textwrap.indent(slides, " " * 12)
-                + "        ],\n    )\n"
-            )
-
-        before = source(
-            'inkflow.Slide("a", svg=Path("a.svg")),\ninkflow.Slide("b"),\n',
-            "from pathlib import Path\n\n",
-        )
-        draft = _draft(_load(tmp_path, before)).merged(edits.Remove("a"))
-
-        assert draft.module.source == source('inkflow.Slide("b"),\n')
+        assert draft.module.source == source.replace(f"            {removed}", "")
 
     @pytest.mark.parametrize("comment", ["# two", "               # two"])
     def test_a_comment_with_another_indentation_stays(
@@ -270,9 +256,7 @@ class TestMerged:
             (on_one_line, _one_line("[]")),
             (on_its_own, _in_main("")),
         ):
-            assert draft.merged(edits.Remove("a")).module.source == expected.replace(
-                "Deck, Slide", "Deck"
-            )
+            assert draft.merged(edits.Remove("a")).module.source == expected
 
     def test_a_one_line_list_without_spaces(self, tmp_path: Path) -> None:
         source = _one_line("[Slide('a'),Slide('b'),Slide('c'),]")
@@ -805,41 +789,35 @@ class TestPending:
         assert _names(draft.module.deck) == names == ["a", "new", *"bcxy"]
         assert draft.text == _MIXED.replace(
             'Slide("a"),\n', 'Slide("a"),\n            Slide("new"),\n'
-        )
-
-    def test_removing_an_added_slide_takes_it_out_of_the_list(
-        self, tmp_path: Path
-    ) -> None:
-        move = edits.Move("x", after="a")
-        draft = self._with_edits(
-            tmp_path,
-            move,
-            edits.Add(Slide("new"), after="y"),
-            edits.Move("new", after="x"),
-        )
-
-        draft = draft.recorded(edits.Remove("new")).without_undone_additions()
-
-        assert draft.pending == (draft.pending[0],) == (move,)
+        ).replace("Deck, Slide", "Deck, Slide, edits", 1)
 
     @pytest.mark.parametrize(
         "pending",
         [
-            (edits.Add(Slide("new"), after="x"), edits.Move("y", after="new")),
-            (edits.Move("x", after="a"),),
-            (edits.Add(Slide("x", title="Skipped")),),
+            (edits.Add(Slide("new"), after="x"), edits.Move("y", before="new")),
+            (edits.Add(Slide("new")), edits.Add(Slide("z"), after="new")),
         ],
         ids=repr,
     )
-    def test_an_added_slide_that_other_edits_need(
+    def test_an_added_slide_that_another_edit_needs_stays(
         self, pending: tuple[Edit, ...], tmp_path: Path
     ) -> None:
         draft = self._with_edits(tmp_path, *pending)
-        name = "new" if len(pending) == 2 else "x"
+        names = _names(draft.deck)
 
-        draft = draft.recorded(edits.Remove(name))
+        draft = draft.recorded(edits.Remove("new"))
 
-        assert draft.without_undone_additions() is draft
+        assert draft.pending[-1] == edits.Remove("new")
+        assert _names(draft.deck) == [name for name in names if name != "new"]
+
+    def test_removing_a_slide_of_the_code_is_recorded(self, tmp_path: Path) -> None:
+        # The list also has an entry for a new slide with that name, which is skipped.
+        draft = self._with_edits(tmp_path, edits.Add(Slide("x", title="Skipped")))
+
+        draft = draft.recorded(edits.Remove("x"))
+
+        assert draft.pending[-1] == edits.Remove("x")
+        assert "x" not in _names(draft.deck)
 
     def test_a_skipped_new_slide_is_not_lost_by_a_move(self, tmp_path: Path) -> None:
         draft = self._with_edits(tmp_path, edits.Add(Slide("a", svg="content")))

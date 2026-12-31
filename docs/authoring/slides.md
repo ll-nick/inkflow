@@ -357,6 +357,8 @@ The output names the comments that were removed.
 
 New code is put on one line if it is short, otherwise on one line per argument or entry.
 Run your own formatter afterwards if you want another layout.
+Missing imports are added, but those that are no longer needed stay.
+A linter such as Ruff can remove them.
 
 The commands also work when the code builds its slides in another way,
 for example in a loop, in a helper that returns several, or in a list outside `Deck(...)`.
@@ -390,6 +392,8 @@ The exception is a slide that the list removes:
 once it is gone from the code, its entries are skipped silently,
 and the next command that writes the list drops them.
 As long as a `Remove` entry is in the list, a new slide with the same name is removed as well.
+If you remove a slide that only the list adds, its entries are deleted instead,
+unless another entry names it.
 
 ## Tips
 

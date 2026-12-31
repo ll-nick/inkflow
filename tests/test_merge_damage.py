@@ -104,11 +104,13 @@ def _copied(slide: Slide) -> Slide:
     return result
 
 
-def _assert_names_are_imported_and_used(sources: list[str], directory: Path) -> None:
+def _assert_names_are_imported(sources: list[str], directory: Path) -> None:
     directory.mkdir()
     for number, source in enumerate(sources):
         _ = (directory / f"deck_{number}.py").write_text(source, encoding="utf-8")
-    command = ["ruff", "check", "--select", "F", "--isolated", str(directory)]
+    # An import that is no longer used may stay.
+    rules = ["--select", "F", "--ignore", "F401"]
+    command = ["ruff", "check", *rules, "--isolated", str(directory)]
     result = subprocess.run(
         [sys.executable, "-m", *command], capture_output=True, text=True, check=False
     )
@@ -140,7 +142,7 @@ def _assert_no_damage(path: Path, tmp_path: Path) -> dict[str, str]:
             assert _code_lines(source) > code_lines, edit
         else:
             assert _code_lines(source) < code_lines, edit
-    _assert_names_are_imported_and_used(merged, tmp_path / "merged")
+    _assert_names_are_imported(merged, tmp_path / "merged")
     return refused
 
 
@@ -202,7 +204,7 @@ def test_a_copy_of_every_slide(name: str, tmp_path: Path) -> None:
         assert _comments(draft.module.source) >= comments
         assert _code_lines(draft.module.source) > code_lines
     assert written_out == _WRITTEN_OUT.get(name, 0)
-    _assert_names_are_imported_and_used(merged, tmp_path / "merged")
+    _assert_names_are_imported(merged, tmp_path / "merged")
 
 
 def test_the_starter_deck(tmp_path: Path) -> None:
