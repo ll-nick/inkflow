@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from enum import StrEnum
 from itertools import count
 from pathlib import Path
+from typing import TYPE_CHECKING, cast
 
-from inkflow.edits import Add, Move, Remove
+from inkflow.edits import Add, ChangeSlide, Move, Remove
 from inkflow.manifest import Deck, Slide
 from inkflow.ops.changeset import ChangeSet, OpError, read_svg
 from inkflow.ops.deck_edits import (
@@ -22,9 +24,20 @@ from inkflow.ops.registry import (
     register,
     register_group,
 )
+from inkflow.ops.settings import (
+    changed_settings,
+    listed_settings,
+    parse_overlays,
+    parse_reference,
+    parse_transition,
+    with_preview_hint,
+)
 from inkflow.ops.slide_files import copy_slide
-from inkflow.references import Layout, from_attribute, name_fault
+from inkflow.references import Layout, name_fault
 from inkflow.slides import SlideFileError, file_by_name, find_svg
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Sequence
 
 __all__ = [
     "GROUP",
@@ -32,10 +45,13 @@ __all__ = [
     "SlideDuplicateRequest",
     "SlideMoveRequest",
     "SlideRemoveRequest",
+    "SlideSetRequest",
+    "SlideSetting",
     "add",
     "duplicate",
     "move",
     "remove",
+    "set",
 ]
 
 GROUP = register_group("slide", "Change the slides of the deck.")
@@ -133,18 +149,12 @@ def add(request: SlideAddRequest, context: OpContext) -> ChangeSet:
     check_new_name(name, module.deck)
     slide = Slide(
         name,
-        svg=_given_svg(request.svg) if request.svg else None,
+        svg=parse_reference(request.svg, Layout) if request.svg else None,
         md=Path(request.md) if request.md else None,
         notes=Path(request.notes) if request.notes else None,
         title=request.title or None,
     )
-    for file in (slide.md, slide.notes):
-        if isinstance(file, Path) and not (project_dir / file).is_file():
-            missing = context.label(project_dir / file)
-            with_extension = f"{file.as_posix()}.md"
-            is_near = (project_dir / with_extension).is_file()
-            hint = f", did you mean {with_extension}?" if is_near else ""
-            raise OpError(f"file not found: {missing}{hint}")
+    _check_files_exist((slide.md, slide.notes), context, project_dir)
     _ = read_svg(_existing_svg(slide, context, project_dir))
     with refusing_invalid_edits():
         edit = Add(slide, before=request.before, after=request.after)
@@ -198,6 +208,97 @@ def duplicate(request: SlideDuplicateRequest, context: OpContext) -> ChangeSet:
     )
 
 
+class SlideSetting(StrEnum):
+    """What `inkflow slide set` can change."""
+
+    SVG = "svg"
+    MD = "md"
+    NOTES = "notes"
+    TITLE = "title"
+    TRANSITION = "transition"
+    OVERLAYS = "overlays"
+    VISIBLE = "visible"
+    FONT_SIZE = "font_size"
+
+
+@dataclass(frozen=True)
+class SlideSetRequest:
+    slide: str = field(metadata=described("The slide to change.", "NAME"))
+    svg: str | None = field(
+        default=None, metadata=described("Layout, or path of an SVG.", "LAYOUT|PATH")
+    )
+    md: str | None = field(default=None, metadata=described("Markdown file.", "PATH"))
+    notes: str | None = field(
+        default=None, metadata=described("File with speaker notes.", "PATH")
+    )
+    title: str | None = field(
+        default=None, metadata=described("Title of the slide.", "TEXT")
+    )
+    transition: str | None = field(
+        default=None,
+        metadata=described("Transition into the slide.", "'TYPE KEY=VALUE...'"),
+    )
+    overlays: str | None = field(
+        default=None,
+        metadata=described("Overlays on the slide, '' for none.", "'OVERLAY|PATH...'"),
+    )
+    visible: bool | None = field(
+        default=None, metadata=described("Show or hide the slide.")
+    )
+    font_size: int | None = field(
+        default=None, metadata=described("Base font size in px.", "PX")
+    )
+    reset: tuple[SlideSetting, ...] = field(
+        default=(),
+        metadata=described("Restore the default. Can be given several times."),
+    )
+
+
+@register(GROUP, "set", SlideSetRequest, ChangeSet, deck=DeckUse.REQUIRED)
+def set(request: SlideSetRequest, context: OpContext) -> ChangeSet:
+    """Change settings of a slide. What is not named stays as it is.
+
+    A transition is written like a reveal in Markdown: its type, then key=value.
+    Several overlays are separated by spaces. Paths start at the folder of deck.py,
+    and in --svg and --overlays they need a slash. The files have to exist.
+
+    \b
+        inkflow slide set intro --svg content --title Hello
+        inkflow slide set intro --transition "Push direction=right duration=0.8"
+        inkflow slide set intro --overlays "footer logo" --no-visible
+        inkflow slide set intro --reset transition --reset overlays
+    """
+    module = loaded_module(context)
+    project_dir = module.path.parent
+    check_slide_is_found(request.slide, module)
+    given = {
+        "svg": None if request.svg is None else parse_reference(request.svg, Layout),
+        "md": None if request.md is None else Path(request.md),
+        "notes": None if request.notes is None else Path(request.notes),
+        "title": request.title,
+        "transition": None
+        if request.transition is None
+        else parse_transition(request.transition, module),
+        "overlays": None
+        if request.overlays is None
+        else parse_overlays(request.overlays, project_dir, context),
+        "visible": request.visible,
+        "font_size": request.font_size,
+    }
+    settings = changed_settings(given, request.reset, Slide)
+    # Its keywords are the names of the settings.
+    edit = cast("Callable[..., ChangeSlide]", ChangeSlide)(request.slide, **settings)
+    changed = next(
+        slide for slide in edit.apply(module.deck).slides if slide.name == request.slide
+    )
+    if "svg" in settings:
+        _ = read_svg(_existing_svg(changed, context, project_dir))
+    texts = [settings.get(name) for name in ("md", "notes")]
+    _check_files_exist(texts, context, project_dir)
+    summary = f"{listed_settings(settings)} of slide {request.slide} changed"
+    return with_preview_hint(plan_edits([edit], context, summary), settings)
+
+
 def check_new_name(name: str, deck: Deck) -> None:
     """Refuse a name that a new slide cannot have."""
     fault = name_fault(name)
@@ -215,15 +316,16 @@ def free_name(name: str, deck: Deck) -> str:
     return next(c for n in count(2) if (c := f"{name}-{n}") not in taken)
 
 
-def _given_svg(text: str) -> Path | str:
-    # Shells on Windows complete paths with backslashes.
-    text = text.replace("\\", "/")
-    if text.endswith("/"):
-        raise OpError(f"{text} is a folder, not an SVG")
-    try:
-        return from_attribute(text, Layout).src
-    except ValueError as exc:
-        raise OpError(str(exc)) from exc
+def _check_files_exist(
+    files: Sequence[object], context: OpContext, project_dir: Path
+) -> None:
+    for file in files:
+        if isinstance(file, Path) and not (project_dir / file).is_file():
+            missing = context.label(project_dir / file)
+            with_extension = f"{file.as_posix()}.md"
+            is_near = (project_dir / with_extension).is_file()
+            hint = f", did you mean {with_extension}?" if is_near else ""
+            raise OpError(f"file not found: {missing}{hint}")
 
 
 def _existing_svg(slide: Slide, context: OpContext, project_dir: Path) -> Path:

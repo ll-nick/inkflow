@@ -261,9 +261,9 @@ Useful for backup slides and for cutting a section down to time.
 [`inkflow verify`](inkscape.md#checking-a-deck-verify) skips hidden slides
 unless you pass `--all`, except when it checks names or `EDITS`.
 
-## Changing the slide list with commands
+## Changing the deck with commands
 
-You can always edit the slide list in `deck.py` by hand.
+You can always edit `deck.py` by hand.
 These commands do it for you, which is handy in scripts and for tools built on Inkflow:
 
 ```bash
@@ -271,6 +271,8 @@ inkflow slide add summary --svg content --after intro
 inkflow slide duplicate summary
 inkflow slide move summary --after intro
 inkflow slide remove backup-numbers
+inkflow slide set summary --title "In short" --transition Fade
+inkflow deck set --mode light
 ```
 
 `inkflow deck show` lists the names of the slides.
@@ -337,6 +339,51 @@ which is an error until you delete the entry.
 `slide remove` only takes a slide out of the deck.
 Its SVG, Markdown and notes files stay on disk.
 
+### Changing settings
+
+`slide set` changes settings of a slide, and `deck set` those of the deck.
+What you do not name stays as it is.
+
+| Setting | `slide set` | `deck set` |
+|---|---|---|
+| `--svg`, `--md`, `--notes` | yes | |
+| `--title` | yes | yes |
+| `--transition` | yes | yes |
+| `--overlays` | yes | yes |
+| `--font-size` | yes | yes |
+| `--visible`, `--no-visible` | yes | |
+| `--mode` | | yes |
+| `--embed-fonts`, `--no-embed-fonts` | | yes |
+
+`--svg`, `--md` and `--notes` work as in `slide add`.
+
+A transition is written like a [reveal in Markdown](steps.md#choosing-the-animation-with-type):
+its type, then any of its fields as `key=value`.
+Transitions that your `deck.py` defines or imports work too.
+
+```bash
+inkflow slide set intro --transition Fade
+inkflow slide set intro --transition "Push direction=right duration=0.8"
+inkflow slide set intro --transition "Zoom 'easing=cubic-bezier(0.1, 0.2, 0.3, 1)'"
+```
+
+`--overlays` takes names or paths, separated by spaces.
+A path needs a slash there, and an empty text means no overlays at all:
+
+```bash
+inkflow deck set --overlays "footer chrome/logo.svg"
+inkflow slide set intro --overlays ""
+```
+
+`--reset` restores the default of a setting and can be given several times:
+
+```bash
+inkflow slide set intro --reset transition --reset overlays
+```
+
+The previews in your SVG files show the overlays and the color mode.
+After you change those, `inkflow svg sync` updates the previews.
+
 ### What changes in `deck.py`
 
 The only condition is that `deck.py` defines `main()` itself, with `def main()` at the top level.
@@ -355,6 +402,13 @@ they move with the slide and are removed with it.
 Other comments stay where they are.
 The output names the comments that were removed.
 
+A setting changes in the `Slide(...)` or `Deck(...)` itself.
+If the code computes the old value or takes it from a constant or a helper, it stays,
+because other code may use it too.
+The same goes if a comment on the setting would get lost or end up in the wrong place.
+The new value then goes into the list of edits described below,
+while the other settings of the same command still change in the code.
+
 New code is put on one line if it is short, otherwise on one line per argument or entry.
 Run your own formatter afterwards if you want another layout.
 Missing imports are added, but those that are no longer needed stay.
@@ -370,6 +424,7 @@ They then keep a list of edits above `main()`, which is applied to the deck that
 EDITS = [
     edits.Add(Slide("summary", svg="content"), after="intro"),
     edits.Remove("backup-numbers"),
+    edits.ChangeSlide("intro", title="Hello", font_size=32),
 ]
 
 

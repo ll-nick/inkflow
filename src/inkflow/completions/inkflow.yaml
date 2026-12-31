@@ -156,6 +156,33 @@ commands:
           flag:
             deck: ["$files([\".py\"])"]
 
+      - name: set
+        description: Change settings of a slide.
+        flags:
+          --svg=: Layout or path of an SVG
+          --md=: Markdown file
+          --notes=: File with speaker notes
+          --title=: Title of the slide
+          --transition=: Transition into the slide
+          --overlays=: Overlays on the slide
+          --visible: Show the slide
+          --no-visible: Hide the slide
+          --font-size=: Base font size in px
+          --reset=: Restore the default
+          -d, --deck=: Path to deck.py
+          -n, --dry-run: Show what would change without writing
+          --check: Exit 1 if anything would change, without writing
+          --diff: Print the changes as a unified diff, without writing
+          --json: Print what changed as JSON
+        completion:
+          flag:
+            deck: ["$files([\".py\"])"]
+            svg: ["$files([\".svg\"])"]
+            md: ["$files([\".md\"])"]
+            notes: ["$files([\".md\"])"]
+            transition: ["Cover", "Crossfade", "Cut", "Fade", "Morph", "Push", "Wipe", "Zoom"]
+            reset: ["svg", "md", "notes", "title", "transition", "overlays", "visible", "font-size"]
+
   - name: svg
     description: Maintain slide, layout and overlay SVG files.
     commands:
@@ -300,6 +327,29 @@ commands:
   - name: deck
     description: Work on the deck as a whole.
     commands:
+      - name: set
+        description: Change settings of the deck.
+        flags:
+          --title=: Title of the presentation
+          --transition=: Transition between slides
+          --overlays=: Overlays on every slide
+          --mode=: Dark or light color mode
+          --font-size=: Base font size in px
+          --embed-fonts: Embed the fonts used in the slides
+          --no-embed-fonts: Do not embed the fonts
+          --reset=: Restore the default
+          -d, --deck=: Path to deck.py
+          -n, --dry-run: Show what would change without writing
+          --check: Exit 1 if anything would change, without writing
+          --diff: Print the changes as a unified diff, without writing
+          --json: Print what changed as JSON
+        completion:
+          flag:
+            deck: ["$files([\".py\"])"]
+            transition: ["Cover", "Crossfade", "Cut", "Fade", "Morph", "Push", "Wipe", "Zoom"]
+            mode: ["dark", "light"]
+            reset: ["title", "transition", "overlays", "mode", "font-size", "embed-fonts"]
+
       - name: merge-edits
         description: Merge the edits in EDITS into the code of deck.py where that is safe.
         flags:

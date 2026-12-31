@@ -180,7 +180,7 @@ def _resolve_animation_type(name: str) -> type[Animation]:
     raise ValueError(f"unknown animation type {name!r}")
 
 
-def _strip_optional(tp: object) -> object:
+def strip_optional(tp: object) -> object:
     """``X | None`` → ``X``; other types unchanged."""
     if get_origin(tp) is UnionType:
         # Contain get_args's Any at the boundary.
@@ -191,14 +191,23 @@ def _strip_optional(tp: object) -> object:
     return tp
 
 
-def _coerce_value(tp: object, raw: str) -> object:
+_BOOLEANS = {
+    **dict.fromkeys(("true", "1", "yes", "on"), True),
+    **dict.fromkeys(("false", "0", "no", "off"), False),
+}
+
+
+def coerce_value(tp: object, raw: str) -> object:
     """Coerce a marker's string value to the field's annotated type."""
-    tp = _strip_optional(tp)
+    tp = strip_optional(tp)
     if isinstance(tp, type):
         if issubclass(tp, Enum):  # Direction etc. resolve by member value
             return tp(raw)
         if issubclass(tp, bool):  # before int: bool is a subclass of int
-            return raw.strip().lower() in ("true", "1", "yes")
+            word = raw.strip().lower()
+            if word not in _BOOLEANS:
+                raise ValueError(f"{raw!r} is neither true nor false")
+            return _BOOLEANS[word]
         if issubclass(tp, str):  # str, Easing — wrap verbatim
             return tp(raw)
         if issubclass(tp, int):
@@ -216,7 +225,7 @@ def _coerce_params(cls: type[Animation], params: _ParamMap) -> dict[str, object]
             logger.warning(f"unknown parameter {key!r} for {cls.__name__}")
             continue
         try:
-            out[key] = _coerce_value(hints[key], raw)
+            out[key] = coerce_value(hints[key], raw)
         except (ValueError, TypeError):
             logger.warning(f"invalid value {raw!r} for {key!r} on {cls.__name__}")
     return out

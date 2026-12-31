@@ -207,7 +207,7 @@ inkflow slide add new
 ```
 
 This writes `Slide("new")` into `deck.py`,
-see [Changing the slide list with commands](../authoring/slides.md#changing-the-slide-list-with-commands).
+see [Changing the deck with commands](../authoring/slides.md#changing-the-deck-with-commands).
 
 To rewire or detach an existing slide:
 
