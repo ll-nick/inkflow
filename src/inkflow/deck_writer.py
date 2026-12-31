@@ -72,6 +72,10 @@ EDITS_COMMENT = (
 )
 
 
+_NUMBER = r"-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?"
+_CUBIC_BEZIER = rf"cubic-bezier\(({', '.join([_NUMBER] * 4)})\)"
+
+
 class WriteError(Exception):
     """``deck.py`` cannot be written as requested."""
 
@@ -280,9 +284,10 @@ class _Renderer:
             preset = _preset_name(value, Easing)
             if preset is not None:
                 return f"{spelling}.{preset}"
-            prefix = "cubic-bezier("
-            if value.startswith(prefix) and value.endswith(")"):
-                return f"{spelling}.cubic_bezier({value[len(prefix) :]}"
+            # Only numbers are written as code. Other text could be any Python.
+            curve = re.fullmatch(_CUBIC_BEZIER, value)
+            if curve is not None:
+                return f"{spelling}.cubic_bezier({curve[1]})"
             return f"{spelling}.raw({_string(value)})"
         if isinstance(value, Trigger):
             preset = _preset_name(value, Trigger)
