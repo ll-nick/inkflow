@@ -14,10 +14,11 @@ import dataclasses
 import io
 import tokenize
 import warnings
+from collections.abc import Mapping
 from dataclasses import dataclass
-from pathlib import Path
 from typing import TypeAlias, cast
 
+from inkflow.call_text import CallText, MergeError
 from inkflow.code_layout import INDENT, Bracketed, Node, lay_out, on_one_line
 from inkflow.deck_writer import (
     DeckModule,
@@ -25,19 +26,24 @@ from inkflow.deck_writer import (
     ValueCode,
     WriteError,
     add_imports,
+    default_of,
     structure,
     value_code,
 )
-from inkflow.edits import Add, Edit, Move, Remove, edited, skipped, slide_problem
+from inkflow.edits import (
+    Add,
+    Edit,
+    Move,
+    Remove,
+    edited,
+    skipped,
+    slide_problem,
+)
 from inkflow.manifest import Deck, Slide
 from inkflow.provenance import source_location
 from inkflow.text import split_at, split_lines
 
 __all__ = ["DeckDraft", "MergeError"]
-
-
-class MergeError(Exception):
-    """An edit cannot become part of the code; the message says why."""
 
 
 @dataclass(frozen=True)
@@ -378,8 +384,7 @@ class _Insertion:
         if copy_of is None:
             entry = value_code(edit.slide)
         else:
-            text = _copied_entry(copy_of, edit.slide, module, display)
-            entry = ValueCode(text, frozenset())
+            entry = _copied_entry(copy_of, edit.slide, module)
         return cls(display, at, is_after, entry)
 
     @property
@@ -432,71 +437,56 @@ def _comments(source: str) -> list[tuple[int, str]]:
     ]
 
 
-# ── The code of a copied slide ──
+# ── Arguments ──
 
 
-def _copied_entry(
-    original_name: str, copied: Slide, module: DeckModule, display: ast.List
-) -> str:
-    """The code of the entry of ``original_name``, changed to make ``copied``."""
+def _slide_call(name: str, module: DeckModule) -> tuple[ast.Call, Slide]:
+    """The ``Slide(...)`` in the list that made the slide called ``name``."""
     deck = module.unedited_deck
-    originals = [slide for slide in deck.slides if slide.name == original_name]
-    if len(originals) != 1:
-        raise MergeError("the original is not in the code")
-    (original,) = originals
-    entry = display.elts[_index_of(original_name, deck, display)]
+    display = _slide_list(module)
+    entry = display.elts[_index_of(name, deck, display)]
+    slide = next(slide for slide in deck.slides if slide.name == name)
     if not isinstance(entry, ast.Call) or (
-        _span_of(entry) != _constructor_span(original, module)
+        _span_of(entry) != _constructor_span(slide, module)
     ):
-        raise MergeError("the original is not written as `Slide(...)`")
+        raise MergeError(f"slide {name!r} is not written as `Slide(...)` in the list")
+    return entry, slide
 
-    lines = split_lines(module.source)
-    changes = [
-        _changed_argument(entry, field.name, old, new, lines)
+
+def _changed_text(
+    call: ast.Call,
+    made: Slide,
+    changes: Mapping[str, object],
+    module: DeckModule,
+) -> tuple[CallText, frozenset[Import]]:
+    """The code of ``call``, which made ``made``, with other arguments."""
+    source = cast("str", ast.get_source_segment(module.source, call))
+    fields = {field.name: field for field in dataclasses.fields(made)}
+    text = CallText(source, tuple(fields), vars(module.module))
+    imports: frozenset[Import] = frozenset()
+    for name, value in changes.items():
+        default = default_of(cast("dataclasses.Field[object]", fields[name]))
+        code = value_code(value)
+        if default is not dataclasses.MISSING and (
+            structure(value) == structure(default)
+        ):
+            text = text.without_argument(name, on_one_line(code.node))
+            continue
+        text = text.with_argument(name, on_one_line(code.node))
+        imports |= code.imports
+    return text, imports
+
+
+def _copied_entry(original_name: str, copied: Slide, module: DeckModule) -> ValueCode:
+    """The code of the entry of ``original_name``, changed to make ``copied``."""
+    if original_name not in {slide.name for slide in module.unedited_deck.slides}:
+        raise MergeError("the original is not in the code")
+    call, original = _slide_call(original_name, module)
+    changes = {
+        field.name: new
         for field in dataclasses.fields(original)
-        if (old := cast("object", getattr(original, field.name)))
-        != (new := cast("object", getattr(copied, field.name)))
-    ]
-    first_row, last_row = entry.lineno - 1, cast("int", entry.end_lineno) - 1
-    lines[last_row], _ = split_at(lines[last_row], cast("int", entry.end_col_offset))
-    for change in sorted(changes, key=lambda c: (c.row, c.start), reverse=True):
-        before, _ = split_at(lines[change.row], change.start)
-        _, after = split_at(lines[change.row], change.end)
-        lines[change.row] = before + change.text + after
-    _, lines[first_row] = split_at(lines[first_row], entry.col_offset)
-    return "".join(lines[first_row : last_row + 1])
-
-
-@dataclass(frozen=True)
-class _TextChange:
-    """New text for a part of a line, given in UTF-8 byte offsets as in ``ast``."""
-
-    row: int
-    start: int
-    end: int
-    text: str
-
-
-def _changed_argument(
-    call: ast.Call, name: str, old: object, new: object, lines: list[str]
-) -> _TextChange:
-    """What gives the argument ``name`` of a ``Slide(...)`` another string or path."""
-    names = [field.name for field in dataclasses.fields(Slide)]
-    arguments = dict(zip(names, call.args, strict=False))
-    arguments |= {word.arg: word.value for word in call.keywords if word.arg}
-    node, kind, text = arguments.get(name), "string", new
-    if isinstance(old, Path) and isinstance(new, Path):
-        # The change replaces the string in `Path("...")`.
-        is_call = isinstance(node, ast.Call) and len(node.args) == 1
-        node = cast("ast.Call", node).args[0] if is_call else None
-        kind, text = "path", new.as_posix()
-    if type(text) is not str or not text.isprintable() or set(text) & set("\"'\\"):
-        raise MergeError(f"{name} cannot be changed in the copied code")
-    refusal = MergeError(f"{name} is not a plain {kind} in the copied code")
-    if not isinstance(node, ast.Constant) or node.lineno != node.end_lineno:
-        raise refusal
-    row, end = node.lineno - 1, cast("int", node.end_col_offset)
-    written = lines[row].encode()[node.col_offset : end].decode()
-    if written not in (f'"{node.value}"', f"'{node.value}'"):
-        raise refusal
-    return _TextChange(row, node.col_offset, end, written[0] + text + written[0])
+        if (new := cast("object", getattr(copied, field.name)))
+        != cast("object", getattr(original, field.name))
+    }
+    text, imports = _changed_text(call, original, changes, module)
+    return ValueCode(text.text, imports)

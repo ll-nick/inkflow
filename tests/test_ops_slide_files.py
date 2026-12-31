@@ -332,11 +332,13 @@ class TestDuplicate:
         assert Path("notes/a-2.md").is_file()
 
     def test_a_copy_that_cannot_repeat_the_code_says_why(self) -> None:
-        _write("deck.py", _deck_with('Slide("a", svg=Path("figures") / "plot.svg")'))
+        _write(
+            "deck.py", _deck_with('Slide(__name__ and "a", Path("figures/plot.svg"))')
+        )
 
         output = _run("duplicate", "a")
 
-        reason = "svg is not a plain path in the copied code"
+        reason = "the code computes name or takes it from elsewhere"
         assert f"with its values written out, because {reason}" in output
         assert 'Slide("a-2", svg=Path("figures/a-2.svg"))' in _source()
 
@@ -361,7 +363,7 @@ class TestDuplicate:
         self, tmp_path: Path
     ) -> None:
         svg = 'Path(__file__).parent.parent / "figures/plot.svg"'
-        _write("talk/deck.py", _deck_with(f'Slide(*["a"], svg={svg})'))
+        _write("talk/deck.py", _deck_with(f'Slide(__name__ and "a", svg={svg})'))
 
         output = _run("duplicate", "a", "--deck", str(tmp_path / "talk/deck.py"))
 

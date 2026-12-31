@@ -354,9 +354,9 @@ class TestAdded:
 
         draft = _draft(module).merged(edits.Add(Slide("x"), after="a"), copy_of)
 
-        new = "Slide('x')" if copy_of else 'Slide("x")'
         assert draft.copy_problem is None
-        assert draft.module.source == _one_line(f"[Slide('a'), {new}, Slide('b')]")
+        expected = """[Slide('a'), Slide("x"), Slide('b')]"""
+        assert draft.module.source == _one_line(expected)
 
     @pytest.mark.parametrize("code", _LONG_LINES)
     def test_only_the_list_is_split_if_its_line_gets_too_long(
@@ -444,7 +444,7 @@ class TestCopied:
                 Slide("b", title="A"),
                 'Slide("b", title=TITLE),',
             ),
-            ("Slide('a')", Slide("b"), "Slide('b'),"),
+            ("Slide('a')", Slide("b"), 'Slide("b"),'),
             ('Slide("a", )', Slide("b"), 'Slide("b", ),'),
             ('Slide(title="ü", name="a")', Slide("b", title="ü"), None),
             (
@@ -460,16 +460,21 @@ class TestCopied:
             (
                 "Slide('a', Path('./x/a.svg'))",
                 Slide("b", Path("x/b.svg")),
-                "Slide('b', Path('x/b.svg')),",
+                'Slide("b", Path("x/b.svg")),',
             ),
             (
                 'Slide("a", notes=pathlib.Path("a.md"))',
                 Slide("b", notes=Path("b.md")),
-                'Slide("b", notes=pathlib.Path("b.md")),',
+                'Slide("b", notes=Path("b.md")),',
+            ),
+            ('Slide("" "a")', Slide("b"), 'Slide("b"),'),
+            (
+                'Slide(\n    name=("a"\n    ""), title=TITLE,\n)',
+                Slide("b", title="A"),
+                'Slide(\n    name=("b"), title=TITLE,\n),',
             ),
             # Written anew, because the text cannot be changed safely.
             ("Slide(A)", Slide("b"), 'Slide("b"),'),
-            ('Slide("" "a")', Slide("b"), 'Slide("b"),'),
             ("make('a')", Slide("b"), 'Slide("b"),'),
             ("Slide('a')", Slide("'"), 'Slide("\'"),'),
             (
@@ -486,11 +491,6 @@ class TestCopied:
                 'Slide(("a" if A else "x"), title="A")',
                 Slide("b", title="A"),
                 'Slide("b", title="A"),',
-            ),
-            (
-                'Slide(\n    name=("a"\n    ""), title="ü",\n)',
-                Slide("b", title="ü"),
-                'Slide("b", title="ü"),',
             ),
         ],
     )

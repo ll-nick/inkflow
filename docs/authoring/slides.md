@@ -346,7 +346,7 @@ one per line or all on one line,
 the commands change that list.
 An entry is moved as it is, so it can also be a call of your own helper or contain computed values.
 A duplicate repeats the code of a `Slide(...)` with the new name and paths in it.
-If a helper makes the slide, or the name or a path in it is not a plain string,
+If a helper makes the slide, or the code computes its name or a path that changes,
 the duplicate is written out with the values it has at that moment, and the output says so.
 If another version of the talk uses the same list, it changes too,
 as it does when you edit the list by hand.

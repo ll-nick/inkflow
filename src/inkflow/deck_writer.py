@@ -59,6 +59,7 @@ __all__ = [
     "ValueCode",
     "WriteError",
     "add_imports",
+    "default_of",
     "structure",
     "value_code",
 ]
@@ -127,7 +128,8 @@ def _block_string(text: str) -> str:
     return '"""\\\n' + body + '"""'
 
 
-def _default_of(field: dataclasses.Field[object]) -> object:
+def default_of(field: dataclasses.Field[object]) -> object:
+    """The default of ``field``, or `dataclasses.MISSING`."""
     if field.default is not dataclasses.MISSING:
         return field.default
     if field.default_factory is not dataclasses.MISSING:
@@ -297,7 +299,7 @@ class _Renderer:
             if not field.init:
                 continue
             current = cast("object", getattr(value, field.name))
-            default = _default_of(cast("dataclasses.Field[object]", field))
+            default = default_of(cast("dataclasses.Field[object]", field))
             required = default is dataclasses.MISSING
             if required and positional and not field.kw_only:
                 items.append(self.node(current))

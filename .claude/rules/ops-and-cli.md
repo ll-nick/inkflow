@@ -76,6 +76,9 @@ That works however the slides are built, as long as `deck.py` has a top-level `d
 - A new entry is written with `value_code`.
   A duplicate repeats the text of the original if that is a `Slide(...)` call,
   so that shared constants stay shared.
+  Its arguments change through `CallText`.
+  It replaces only code that names nothing but classes and modules,
+  because a constant or a helper means more than its value.
   It is written out if the text cannot be changed safely, and the output has to say so.
 - A duplicate gets copies of all files that belong to the slide.
   Whether a file does is decided by the syntax: a layout stays shared, a `Path` is copied.
