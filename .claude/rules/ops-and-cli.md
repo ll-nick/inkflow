@@ -115,7 +115,8 @@ and names layouts outside the project `builtin:x` or `theme:x`, never by install
 # CLI
 
 - **A typed value is one text in the grammar of the Markdown reveals**: `"Push direction=right"`.
-  Unlike there, a name or value that is wrong is an error. `ops/settings.py` reads it.
+  `parameters.py` reads both and returns the problems.
+  Markdown logs them so that a typo does not stop a talk, a command refuses.
 - File commands come from the op registry. Hand-written commands join a noun group via `command_group`.
 - Submodules register on `main` by being imported.
 - Renamed commands stay as hidden pointers in `cli/deprecated.py`,

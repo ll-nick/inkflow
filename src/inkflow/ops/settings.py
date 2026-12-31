@@ -8,7 +8,7 @@ import shlex
 from collections.abc import Iterable, Mapping, Sequence
 from enum import Enum, StrEnum
 from pathlib import Path
-from typing import cast, get_type_hints
+from typing import cast
 
 from inkflow import transitions
 from inkflow.deck_writer import DeckModule, default_of
@@ -17,9 +17,14 @@ from inkflow.layout import resolve_reference
 from inkflow.manifest import Deck, Slide
 from inkflow.ops.changeset import ChangeSet, OpError
 from inkflow.ops.registry import OpContext
+from inkflow.parameters import (
+    coerce_value,
+    read_parameters,
+    split_parameters,
+    strip_optional,
+)
 from inkflow.references import Layout, Overlay, from_attribute
 from inkflow.transitions import Transition
-from inkflow.zones import coerce_value, strip_optional
 
 __all__ = [
     "changed_settings",
@@ -84,9 +89,11 @@ def parse_overlays(
     text: str, project_dir: Path, context: OpContext
 ) -> list[Path | str]:
     """Overlays separated by spaces. An empty text means none."""
-    parsed = [
-        parse_reference(word, Overlay) for word in _words(text.replace("\\", "/"))
-    ]
+    try:
+        words = shlex.split(text.replace("\\", "/"))
+    except ValueError as exc:
+        raise OpError(f"{text!r} cannot be read: {exc}") from exc
+    parsed = [parse_reference(word, Overlay) for word in words]
     for source in parsed:
         try:
             _ = resolve_reference(
@@ -98,38 +105,28 @@ def parse_overlays(
 
 
 def parse_transition(text: str, module: DeckModule) -> Transition:
-    """A transition written like a reveal in Markdown: its type, then ``key=value``."""
-    type_name, *parameters = _words(text) or [""]
+    """A transition written like a reveal in Markdown: its type, then ``key=value``.
+    The type can also be a ``type=``, as it is there."""
+    words = split_parameters(text)
+    type_name = words.bare.pop(0) if words.bare else words.named.pop("type", "")
     types = _transition_types(module)
     transition_type = types.get(type_name)
     if transition_type is None:
         raise OpError(
             f"there is no transition {type_name!r}, only {', '.join(sorted(types))}"
         )
+    if words.bare:
+        raise OpError(
+            f"{words.bare[0]!r} is not written as key=value. "
+            + "A value with spaces needs quotes around it"
+        )
+    read = read_parameters(transition_type, words.named, read_value=_checked_value)
+    if read.problems:
+        raise OpError("; ".join(read.problems))
     try:
-        hints: dict[str, object] = get_type_hints(transition_type)
-    except NameError as exc:
-        raise OpError(f"the types of {type_name} cannot be read: {exc}") from exc
-    names = [field.name for field in dataclasses.fields(transition_type) if field.init]
-    values: dict[str, object] = {}
-    for parameter in parameters:
-        name, equals, value = parameter.partition("=")
-        if not equals:
-            raise OpError(f"{parameter!r} is not written as key=value")
-        if name not in names:
-            raise OpError(f"{type_name} has no {name!r}, only {', '.join(names)}")
-        values[name] = _parameter(name, value, hints[name])
-    try:
-        return transition_type(**values)  # pyright: ignore[reportArgumentType]
+        return transition_type(**read.values)  # pyright: ignore[reportArgumentType]
     except (TypeError, ValueError) as exc:
         raise OpError(f"{type_name}: {exc}") from exc
-
-
-def _words(text: str) -> list[str]:
-    try:
-        return shlex.split(text)
-    except ValueError as exc:
-        raise OpError(f"{text!r} cannot be read: {exc}") from exc
 
 
 def _transition_types(module: DeckModule) -> dict[str, type[Transition]]:
@@ -144,27 +141,15 @@ def _transition_types(module: DeckModule) -> dict[str, type[Transition]]:
     }
 
 
-def _parameter(name: str, text: str, annotation: object) -> object:
+def _checked_value(annotation: object, text: str) -> object:
+    """Like `coerce_value`, but nothing passes that was not checked."""
     expected = strip_optional(annotation)
     if not isinstance(expected, type) or not issubclass(
         expected, (Enum, str, float, int)
     ):
-        raise OpError(f"{name} can only be set in deck.py")
-    try:
-        value = coerce_value(expected, text)
-        if isinstance(value, Easing):
-            return _easing(value)
-    except ValueError as exc:
-        choices = ""
-        if issubclass(expected, Enum):
-            values = cast("list[object]", [member.value for member in expected])
-            choices = f", only {', '.join(map(str, values))}"
-        elif issubclass(expected, Easing):
-            choices = (
-                f", only {', '.join(sorted(_EASINGS))} or cubic-bezier(x1,y1,x2,y2)"
-            )
-        raise OpError(f"{name} cannot be {text!r}{choices}") from exc
-    return value
+        raise ValueError("can only be set in deck.py")
+    value = coerce_value(expected, text)
+    return _easing(value) if isinstance(value, Easing) else value
 
 
 def _easing(value: Easing) -> Easing:
@@ -172,9 +157,15 @@ def _easing(value: Easing) -> Easing:
     if value in _EASINGS:
         return value
     function, _, rest = value.partition("(")
-    if function != "cubic-bezier" or not rest.endswith(")"):
-        raise ValueError(f"unknown easing {value!r}")
-    x1, y1, x2, y2 = map(_number, rest[:-1].split(","))
+    try:
+        if function != "cubic-bezier" or not rest.endswith(")"):
+            raise ValueError("neither a preset nor a curve")
+        x1, y1, x2, y2 = map(_number, rest[:-1].split(","))
+    except ValueError as exc:
+        presets = ", ".join(sorted(_EASINGS))
+        raise ValueError(
+            f"cannot be {str(value)!r}, only {presets} or cubic-bezier(x1,y1,x2,y2)"
+        ) from exc
     return Easing.cubic_bezier(x1, y1, x2, y2)
 
 

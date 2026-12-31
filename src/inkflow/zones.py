@@ -4,15 +4,12 @@ import itertools
 import re
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, field, replace
-from enum import Enum
-from types import UnionType
-from typing import get_args, get_origin, get_type_hints
 
 from lxml import etree
 
 from inkflow.animations import Animation, FadeIn
 from inkflow.assets import AssetSource
-from inkflow.enums import Align, Trigger, VAlign
+from inkflow.enums import Trigger
 from inkflow.logging import logger
 from inkflow.manifest import Media, TextBox, Video, ZoneContent
 from inkflow.markdown import (
@@ -20,6 +17,7 @@ from inkflow.markdown import (
     markdown_to_html,
     render_md_with_steps,
 )
+from inkflow.parameters import NAME, VALUE, read_parameters, split_parameters
 from inkflow.references import reference_text
 from inkflow.steps import StepResolver
 from inkflow.svgio import SvgElement
@@ -31,12 +29,11 @@ from inkflow.svgio import SvgElement
 
 # ── Shared regex primitives ───────────────────────────────────────────────────
 
-_WORD = r"[\w-]+"
-_PARAM = rf"(?:\s+{_WORD}=\S+)*"
+_PARAM = rf"(?:\s+{NAME}={VALUE})*"
 _NOT_STEP = r"(?!steps?\b)"
 
 _ZONE_PATTERN = re.compile(
-    rf"^::({_NOT_STEP}{_WORD})({_PARAM})::\s*$",
+    rf"^::({_NOT_STEP}{NAME})({_PARAM})::\s*$",
     re.MULTILINE,
 )
 _STEP_PATTERN = re.compile(rf"^::step({_PARAM})::\s*$", re.MULTILINE)
@@ -107,7 +104,7 @@ def _split_on_steps(segment: str) -> list[Chunk]:
     parts = _STEP_PATTERN.split(segment)
     chunks: list[Chunk] = [parts[0]]
     for i in range(1, len(parts), 2):
-        chunks.append(_StepMarker(_parse_zone_params(parts[i] or "")))
+        chunks.append(_StepMarker(split_parameters(parts[i] or "").named))
         chunks.append(parts[i + 1])
     return chunks
 
@@ -131,7 +128,7 @@ def _split_steps(text: str) -> list[Chunk]:
         # the block-level type applies to all items.
         block_text = _STEP_PATTERN.sub("", m.group(2)).strip()
         if block_text:
-            result.append(_StepsBlock(block_text, _parse_zone_params(m.group(1))))
+            result.append(_StepsBlock(block_text, split_parameters(m.group(1)).named))
         pos = m.end()
 
     result.extend(_split_on_steps(text[pos:]))
@@ -139,24 +136,10 @@ def _split_steps(text: str) -> list[Chunk]:
     return result
 
 
-def _parse_zone_params(params_str: str) -> _ParamMap:
-    params: _ParamMap = {}
-    for token in params_str.split():
-        if "=" in token:
-            key, _, value = token.partition("=")
-            params[key.strip()] = value.strip()
-    return params
-
-
 # ── Reveal animation resolution ───────────────────────────────────────────────
 
 _RevealSpec = tuple[type[Animation], dict[str, object]]
 """A resolved reveal: the animation type plus its coerced constructor kwargs."""
-
-# Marker keys the resolver never forwards as constructor kwargs: ``type`` selects
-# the class and ``element`` is bound by the resolver, not the author. ``trigger``
-# *is* forwarded — it lands on the cue's ``trigger`` field like any other param.
-_RESERVED_MARKER_KEYS = frozenset({"type", "element"})
 
 
 def _all_animation_subclasses() -> Iterator[type[Animation]]:
@@ -180,57 +163,6 @@ def _resolve_animation_type(name: str) -> type[Animation]:
     raise ValueError(f"unknown animation type {name!r}")
 
 
-def strip_optional(tp: object) -> object:
-    """``X | None`` → ``X``; other types unchanged."""
-    if get_origin(tp) is UnionType:
-        # Contain get_args's Any at the boundary.
-        args: tuple[object, ...] = get_args(tp)
-        non_none = [a for a in args if a is not type(None)]
-        if len(non_none) == 1:
-            return non_none[0]
-    return tp
-
-
-_BOOLEANS = {
-    **dict.fromkeys(("true", "1", "yes", "on"), True),
-    **dict.fromkeys(("false", "0", "no", "off"), False),
-}
-
-
-def coerce_value(tp: object, raw: str) -> object:
-    """Coerce a marker's string value to the field's annotated type."""
-    tp = strip_optional(tp)
-    if isinstance(tp, type):
-        if issubclass(tp, Enum):  # Direction etc. resolve by member value
-            return tp(raw)
-        if issubclass(tp, bool):  # before int: bool is a subclass of int
-            word = raw.strip().lower()
-            if word not in _BOOLEANS:
-                raise ValueError(f"{raw!r} is neither true nor false")
-            return _BOOLEANS[word]
-        if issubclass(tp, str):  # str, Easing — wrap verbatim
-            return tp(raw)
-        if issubclass(tp, int):
-            return int(raw)
-        if issubclass(tp, float):
-            return float(raw)
-    return raw
-
-
-def _coerce_params(cls: type[Animation], params: _ParamMap) -> dict[str, object]:
-    hints: dict[str, object] = get_type_hints(cls)  # contain Any at the boundary
-    out: dict[str, object] = {}
-    for key, raw in params.items():
-        if key not in hints:
-            logger.warning(f"unknown parameter {key!r} for {cls.__name__}")
-            continue
-        try:
-            out[key] = coerce_value(hints[key], raw)
-        except (ValueError, TypeError):
-            logger.warning(f"invalid value {raw!r} for {key!r} on {cls.__name__}")
-    return out
-
-
 def _resolve_reveal(params: _ParamMap) -> _RevealSpec:
     """Turn a marker's params into a ``(type, kwargs)`` reveal spec.
 
@@ -238,7 +170,8 @@ def _resolve_reveal(params: _ParamMap) -> _RevealSpec:
     params become coerced constructor kwargs. Both ``::step::`` and ``::steps::``
     resolve through here, so their grammar is identical.
     """
-    type_name = params.get("type")
+    named = dict(params)
+    type_name = named.pop("type", None)
     try:
         cls: type[Animation] = (
             _resolve_animation_type(type_name) if type_name else FadeIn
@@ -246,10 +179,18 @@ def _resolve_reveal(params: _ParamMap) -> _RevealSpec:
     except ValueError:
         logger.warning(f"unknown animation type {type_name!r}; using FadeIn")
         cls = FadeIn
-    kwargs = _coerce_params(
-        cls, {k: v for k, v in params.items() if k not in _RESERVED_MARKER_KEYS}
-    )
-    return cls, kwargs
+    return cls, _read_marker(cls, named, bound="element")
+
+
+def _read_marker(
+    owner: type[Animation | TextBox], named: _ParamMap, bound: str
+) -> dict[str, object]:
+    """The arguments for ``owner`` in a marker. ``bound`` is the field that the
+    marker's place decides. What does not fit is ignored with a warning."""
+    read = read_parameters(owner, named, bound=(bound,))
+    for problem in read.problems:
+        logger.warning(f"ignored in a Markdown marker: {problem}")
+    return read.values
 
 
 def _spec_trigger(spec: _RevealSpec) -> Trigger:
@@ -322,7 +263,7 @@ def parse_markdown_zones(source: str) -> ParsedMarkdown:
         if section:
             zones[zone_name] = _split_steps(section)
         if raw_params.strip():
-            params[zone_name] = _parse_zone_params(raw_params)
+            params[zone_name] = split_parameters(raw_params).named
 
     return ParsedMarkdown(zones=zones, params=params, auto_zones=auto_zones)
 
@@ -548,12 +489,10 @@ def build_slide_content(
     for zone_name, chunks in zones.items():
         html, base_step, zone_anims = chunks_to_html(chunks, base_step, ids)
         animations.extend(zone_anims)
-        p = zone_params.get(zone_name, {})
+        settings = _read_marker(TextBox, zone_params.get(zone_name, {}), bound="text")
         result[f"zone-{zone_name}"] = TextBox(
-            text=md_source.html(html),
-            align=Align(p["align"]) if "align" in p else None,
-            valign=VAlign(p["valign"]) if "valign" in p else None,
-            padding=float(p["padding"]) if "padding" in p else None,
+            md_source.html(html),
+            **settings,  # pyright: ignore[reportArgumentType]
         )
 
     for key, val in extra.items():

@@ -273,6 +273,7 @@ class TestSlide:
             (("--notes", "x.md"), "file not found: x.md"),
             (("--overlays", "footer nope"), "'nope' not found"),
             (("--overlays", "./nope.svg"), "nope.svg"),
+            (("--overlays", "'x"), "No closing quotation"),
         ],
     )
     def test_refused_values(self, args: tuple[str, ...], message: str) -> None:
@@ -346,6 +347,11 @@ class TestTransition:
                 "Cut easing=cubic-bezier(.10,0,1.0,1)",
                 transitions.Cut(easing=Easing.cubic_bezier(0.1, 0, 1, 1)),
             ),
+            ("type=Push direction=up", transitions.Push(direction=Direction.UP)),
+            (
+                "Cut easing='cubic-bezier(0.1, 0, 1, 1)'",
+                transitions.Cut(easing=Easing.cubic_bezier(0.1, 0, 1, 1)),
+            ),
             (
                 "Cut 'easing=cubic-bezier(0.1, 0, 1, 1)'",
                 transitions.Cut(easing=Easing.cubic_bezier(0.1, 0, 1, 1)),
@@ -397,11 +403,15 @@ class TestTransition:
             ("Push easing=slow", "easing cannot be 'slow', only ease,"),
             ("Push easing=cubic-bezier(1,2)", "or cubic-bezier(x1,y1,x2,y2)"),
             ("Push easing=cubic-bezier(1,2,3,inf)", "easing cannot be"),
+            ("Push easing=cubic-bezier(0,0,1,15", "easing cannot be"),
+            ("Push easing=cubic-bezier(0, 0, 1, 1)", "spaces needs quotes around it"),
             ("Spin clockwise=maybe", "clockwise cannot be 'maybe'"),
             ("Spin pull=2", "pull can only be set in deck.py"),
             ("Spin turns=0", "Spin: it has to turn"),
             ("Need", "missing 1 required keyword-only argument: 'turns'"),
-            ("Push 'x", "No closing quotation"),
+            ("Push 'x", '"\'x" is not written as key=value'),
+            ("Push type=Cut", "Push has no 'type'"),
+            ("Push speed=1 duration=fast", "; duration cannot be 'fast'"),
         ],
     )
     def test_refused_texts(self, text: str, message: str) -> None:

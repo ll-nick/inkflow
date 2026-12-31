@@ -364,8 +364,10 @@ Transitions that your `deck.py` defines or imports work too.
 ```bash
 inkflow slide set intro --transition Fade
 inkflow slide set intro --transition "Push direction=right duration=0.8"
-inkflow slide set intro --transition "Zoom 'easing=cubic-bezier(0.1, 0.2, 0.3, 1)'"
+inkflow slide set intro --transition "Zoom easing='cubic-bezier(0.1, 0.2, 0.3, 1)'"
 ```
+
+A name or value that does not fit is an error, and nothing changes.
 
 `--overlays` takes names or paths, separated by spaces.
 A path needs a slash there, and an empty text means no overlays at all:

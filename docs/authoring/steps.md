@@ -100,9 +100,15 @@ and any `Animation` subclass your `deck.py` defines, matched by class name.
 Parameters are coerced to each field's type,
 so `distance=200` becomes a number and `direction=right` becomes a `Direction`.
 
-Values cannot contain spaces,
-so `easing=ease-in-out` works in a marker
-while a `cubic-bezier(...)` curve is a `deck.py`-only thing.
+A value with spaces needs quotes around it:
+
+```markdown
+::step type=SlideIn easing="cubic-bezier(0.1, 0.2, 0.3, 1)"::
+```
+
+A parameter that the animation does not have, or a value that does not fit,
+is ignored with a warning.
+Easings and triggers are not checked.
 
 ### Changing the step with `trigger=`
 

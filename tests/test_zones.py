@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import dataclasses
 import itertools
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -524,6 +525,31 @@ class TestMarkerGrammar:
         assert isinstance(a, _CustomGlow)
         assert a.intensity == 3.0
 
+    def test_a_quoted_value_can_have_spaces(self) -> None:
+        marker = "::step type=SlideIn distance=9 easing='cubic-bezier(0.1, 0, 1, 1)'::"
+        result = build_slide_content(f"::content::\n{marker}\nX.\n", {})
+        ((a, _),) = result.animations
+        assert isinstance(a, SlideIn)
+        assert a.easing == Easing.cubic_bezier(0.1, 0, 1, 1)
+        assert a.distance == 9
+
+    def test_any_css_easing_passes(self) -> None:
+        result = build_slide_content("::content::\n::step easing=steps(4)::\nX.\n", {})
+        ((a, _),) = result.animations
+        assert a.easing == "steps(4)"
+
+    def test_what_does_not_fit_is_ignored_with_a_warning(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        marker = "::step type=SlideIn speed=1 direction=in duration=fast distance=9::"
+        result = build_slide_content(f"::content::\n{marker}\nX.\n", {})
+        ((a, _),) = result.animations
+        assert a == dataclasses.replace(SlideIn(a.element), distance=9)
+        assert "SlideIn has no 'speed'" in caplog.text
+        assert "direction cannot be 'in', only left, right, up, down" in caplog.text
+        assert "duration cannot be 'fast'" in caplog.text
+        assert "element" not in caplog.text
+
     def test_reserved_keys_not_forwarded(self) -> None:
         # element in a marker must not collide with the resolver-injected id; a
         # bogus step= param is just an unknown param and must not affect the step.
@@ -599,6 +625,17 @@ class TestZoneParams:
         tb = result.content["zone-content"]
         assert isinstance(tb, TextBox)
         assert tb.align == Align.LEFT
+
+    def test_wrong_params_are_ignored_with_a_warning(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        marker = "::content align=middle algin=left text=x padding=9::"
+        result = build_slide_content(f"{marker}\n\nBody\n", {})
+        tb = result.content["zone-content"]
+        assert tb == TextBox("<p>Body</p>\n", padding=9)
+        assert "align cannot be 'middle', only left, center, right" in caplog.text
+        assert "TextBox has no 'algin', only align, valign, padding" in caplog.text
+        assert "TextBox has no 'text'" in caplog.text
 
     def test_no_params_textbox_fields_are_none(self, tmp_path: Path) -> None:
         md = tmp_path / "slide.md"

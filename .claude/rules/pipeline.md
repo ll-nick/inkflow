@@ -4,6 +4,7 @@ paths:
   - "src/inkflow/slides.py"
   - "src/inkflow/content.py"
   - "src/inkflow/zones.py"
+  - "src/inkflow/parameters.py"
   - "src/inkflow/steps.py"
   - "src/inkflow/markdown.py"
   - "src/inkflow/svg.py"
