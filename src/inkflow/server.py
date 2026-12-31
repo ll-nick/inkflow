@@ -14,6 +14,7 @@ import traceback
 import webbrowser
 from collections.abc import Awaitable, Callable
 from html import escape as escape_html
+from http import HTTPStatus
 from pathlib import Path
 from typing import Literal, TypedDict, cast
 from urllib.parse import unquote
@@ -36,6 +37,7 @@ from inkflow.edit import (
 )
 from inkflow.enums import ColorMode
 from inkflow.fonts import embed_fonts_css
+from inkflow.http_messages import BadRequest, Request, Response, read_request
 from inkflow.loaders import load_deck_scripts, load_deck_styles
 from inkflow.logging import Levels, collect_logs, logger, report
 from inkflow.os_compat import install_shutdown_handler, raw_keypresses
@@ -383,70 +385,47 @@ def _resolve_asset(roots: AssetRoots, request_path: str) -> Path | None:
     return resolved
 
 
+def _plain_text(status: HTTPStatus, text: str) -> Response:
+    return Response(status, "text/plain; charset=utf-8", text.encode())
+
+
 def make_http_handler(
     ws_port: int,
     project_dir: Path | None = None,
     edit_commands: EditCommands = NO_EDIT_COMMANDS,
 ) -> _StreamHandler:
+    async def respond(request: Request) -> Response:
+        if project_dir is not None and request.path != "/":
+            roots = AssetRoots(project_dir, _state["theme_dir"])
+            asset_path = _resolve_asset(roots, request.path)
+            if asset_path is not None:
+                mime = MIME_TYPES[asset_path.suffix.lower()]
+                return Response(HTTPStatus.OK, mime, asset_path.read_bytes())
+        page = build_html(_state, ws_port, edit_commands)
+        return Response(HTTPStatus.OK, "text/html; charset=utf-8", page)
+
     async def handler(
         reader: asyncio.StreamReader, writer: asyncio.StreamWriter
     ) -> None:
+        request = None
         try:
-            raw = await asyncio.wait_for(reader.read(4096), timeout=10)
-            request_line = raw.split(b"\r\n", 1)[0].decode(errors="replace")
-            parts = request_line.split(" ", 2)
-            request_path = parts[1] if len(parts) >= 2 else "/"
-
-            if project_dir is not None and request_path != "/":
-                roots = AssetRoots(project_dir, _state["theme_dir"])
-                asset_path = _resolve_asset(roots, request_path)
-                if asset_path is not None:
-                    mime = MIME_TYPES[asset_path.suffix.lower()]
-                    body = asset_path.read_bytes()
-                    header = (
-                        b"HTTP/1.1 200 OK\r\n"
-                        + f"Content-Type: {mime}\r\n".encode()
-                        + b"Cache-Control: no-store\r\n"
-                        + b"Connection: close\r\n"
-                        + b"Content-Length: "
-                        + str(len(body)).encode()
-                        + b"\r\n\r\n"
-                    )
-                    writer.write(header + body)
-                    await writer.drain()
-                    return
-
-            body = build_html(_state, ws_port, edit_commands)
-            header = (
-                b"HTTP/1.1 200 OK\r\n"
-                + b"Content-Type: text/html; charset=utf-8\r\n"
-                + b"Cache-Control: no-store\r\n"
-                + b"Connection: close\r\n"
-                + b"Content-Length: "
-                + str(len(body)).encode()
-                + b"\r\n\r\n"
-            )
-            writer.write(header + body)
-
-            await writer.drain()
-        except Exception:
-            # File sink only, never the TUI. The client still gets the 500 body below.
-            logger.exception("error handling HTTP request")
-            body = traceback.format_exc().encode()
             try:
-                header = (
-                    b"HTTP/1.1 500 Internal Server Error\r\n"
-                    + b"Content-Type: text/plain; charset=utf-8\r\n"
-                    + b"Cache-Control: no-store\r\n"
-                    + b"Connection: close\r\n"
-                    + b"Content-Length: "
-                    + str(len(body)).encode()
-                    + b"\r\n\r\n"
-                )
-                writer.write(header + body)
-                await writer.drain()
+                with contextlib.suppress(TimeoutError):
+                    request = await asyncio.wait_for(read_request(reader), timeout=10)
+                if request is None:
+                    return
+                response = await respond(request)
+            except BadRequest as exc:
+                response = _plain_text(HTTPStatus.BAD_REQUEST, str(exc))
             except Exception:
-                pass
+                # File sink only, never the TUI. The client still gets the body.
+                logger.exception("error handling HTTP request")
+                response = _plain_text(
+                    HTTPStatus.INTERNAL_SERVER_ERROR, traceback.format_exc()
+                )
+            with contextlib.suppress(OSError):
+                writer.write(response.encode())
+                await writer.drain()
         finally:
             writer.close()
             with contextlib.suppress(Exception):
