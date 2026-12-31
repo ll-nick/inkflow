@@ -1,6 +1,8 @@
 ---
 paths:
   - "src/inkflow/server.py"
+  - "src/inkflow/api.py"
+  - "src/inkflow/http_messages.py"
   - "src/inkflow/logging.py"
   - "src/inkflow/presenter.html"
   - "src/ts/globals.d.ts"
@@ -31,6 +33,17 @@ is rebuilt on the server but needs a browser refresh to show.
 Non-fatal log records from the rebuild travel with the `update` message and show as a dismissible banner.
 A failed build is a separate `error` message shown as a full-screen overlay.
 A static build puts no logs on the page, they go to the CLI.
+
+# HTTP API
+
+`serve --allow-edits` offers every registered op as `POST /api/v0/<op>`, so a new op needs no code here.
+
+- **The token is the whole protection**, for reads too.
+  It never appears in the page or the logs.
+  Any origin may call, because a browser never adds the token by itself.
+- Ops and rebuilds share one lock, because both run `deck.py`.
+- Assets are looked up first, so that a deck can have a folder named `api`.
+- What `deck.py` or the op raises during a request becomes an `error` in the response.
 
 # Position sync
 

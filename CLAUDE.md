@@ -34,7 +34,7 @@ The package manager is pnpm.
 | `src/inkflow/{layout,sync,verify}.py`, `theme/` | layout chains, overlays, editor previews, built-in theme | `composition.md` |
 | `src/inkflow/{assets,fonts,export,chromium}.py` | asset references, font embedding, static and PDF output | `assets-and-export.md` |
 | `src/inkflow/ops/`, `cli/`, `{code_layout,call_text,deck_writer,deck_imports,deck_merging,outline}.py` | deck and file edits, and the commands generated from them | `ops-and-cli.md` |
-| `src/inkflow/{server,logging}.py`, `presenter.html` | live server, reload, logs, position sync | `server-and-sync.md` |
+| `src/inkflow/{server,api,http_messages,logging}.py`, `presenter.html` | live server, HTTP API, reload, logs, position sync | `server-and-sync.md` |
 | `src/ts/shared/`, `src/ts/presenter/status.ts` | step engine and authored camera | `step-engine.md` |
 | `src/ts/presenter/{transitions,morph}.ts` | slide transitions | `slide-transitions.md` |
 | `src/inkflow/edit.py`, `src/ts/presenter/edit.ts` | the Edit button, which opens a slide's files in an editor | |

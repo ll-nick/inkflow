@@ -74,6 +74,8 @@ Together with `--diff`, each entry in `edits` has its diff in the `diff` field, 
 inkflow svg sync --diff
 ```
 
+External editors can run the same operations over the [HTTP API](http-api.md).
+
 ## Editing from the presenter
 
 The presenter's Edit button (see [Presenter panel](../presenting/presenter-panel.md))

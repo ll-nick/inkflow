@@ -32,12 +32,14 @@ class LiveUI:
         http_port: int,
         watch_path: Path,
         get_clients: Callable[[], int],
+        api_token: str | None = None,
     ) -> None:
         self._live: Live = live
         self._http_port: int = http_port
         self._host: str = host
         self._watch_path: Path = watch_path
         self._get_clients: Callable[[], int] = get_clients
+        self._api_token: str | None = api_token
         self._phase: str = "idle"
         self._slides: int = 0
         self._elapsed: float = 0.0
@@ -54,6 +56,11 @@ class LiveUI:
         title.append("ink", style="bold white")
         title.append("flow", style="bold blue")
 
+        api_lines: list[Text] = []
+        if self._api_token is not None:
+            api_lines.append(
+                Text.assemble(("edits allowed, token ", "dim"), self._api_token)
+            )
         content = Group(
             Text.assemble(
                 (f"http://{self._host}:{self._http_port}", "bold"),
@@ -65,6 +72,7 @@ class LiveUI:
                 overflow="ellipsis",
                 no_wrap=True,
             ),
+            *api_lines,
             Text(""),
             Text.assemble(
                 ("o", "bold"),

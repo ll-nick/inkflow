@@ -8,6 +8,7 @@ import functools
 import importlib.resources
 import json
 import os
+import secrets
 import sys
 import time
 import traceback
@@ -26,6 +27,7 @@ from watchfiles import awatch  # pyright: ignore[reportUnknownVariableType]
 from websockets.asyncio.server import ServerConnection
 from websockets.asyncio.server import serve as ws_serve
 
+from inkflow.api import API_ROOT, OpsApi, api_error
 from inkflow.assets import MIME_TYPES, AssetRoots
 from inkflow.deck_writer import DeckModule
 from inkflow.edit import (
@@ -45,6 +47,8 @@ from inkflow.pipeline import SlideData, process_deck, resolve_transitions
 from inkflow.provenance import DeckError
 from inkflow.titles import resolve_deck_title
 from inkflow.tui import LiveUI
+
+API_TOKEN_VARIABLE = "INKFLOW_API_TOKEN"
 
 # ── Shared mutable state ──────────────────────────────────────────────────────
 
@@ -385,14 +389,11 @@ def _resolve_asset(roots: AssetRoots, request_path: str) -> Path | None:
     return resolved
 
 
-def _plain_text(status: HTTPStatus, text: str) -> Response:
-    return Response(status, "text/plain; charset=utf-8", text.encode())
-
-
 def make_http_handler(
     ws_port: int,
     project_dir: Path | None = None,
     edit_commands: EditCommands = NO_EDIT_COMMANDS,
+    api: OpsApi | None = None,
 ) -> _StreamHandler:
     async def respond(request: Request) -> Response:
         if project_dir is not None and request.path != "/":
@@ -401,6 +402,14 @@ def make_http_handler(
             if asset_path is not None:
                 mime = MIME_TYPES[asset_path.suffix.lower()]
                 return Response(HTTPStatus.OK, mime, asset_path.read_bytes())
+        # After the assets, because a deck can have a folder that is named api.
+        if request.path.startswith(API_ROOT):
+            if api is None:
+                return api_error(
+                    HTTPStatus.NOT_FOUND,
+                    "the API is off, start with inkflow serve --allow-edits",
+                )
+            return await api.respond(request)
         page = build_html(_state, ws_port, edit_commands)
         return Response(HTTPStatus.OK, "text/html; charset=utf-8", page)
 
@@ -416,12 +425,14 @@ def make_http_handler(
                     return
                 response = await respond(request)
             except BadRequest as exc:
-                response = _plain_text(HTTPStatus.BAD_REQUEST, str(exc))
+                response = api_error(HTTPStatus.BAD_REQUEST, str(exc))
             except Exception:
                 # File sink only, never the TUI. The client still gets the body.
                 logger.exception("error handling HTTP request")
-                response = _plain_text(
-                    HTTPStatus.INTERNAL_SERVER_ERROR, traceback.format_exc()
+                response = Response(
+                    HTTPStatus.INTERNAL_SERVER_ERROR,
+                    "text/plain; charset=utf-8",
+                    traceback.format_exc().encode(),
                 )
             with contextlib.suppress(OSError):
                 writer.write(response.encode())
@@ -499,7 +510,13 @@ async def _read_keys(
 
 
 async def serve(
-    deck_path: Path, host: str, http_port: int, ws_port: int, levels: Levels
+    deck_path: Path,
+    host: str,
+    http_port: int,
+    ws_port: int,
+    levels: Levels,
+    *,
+    allow_edits: bool = False,
 ) -> None:
     console = Console()
     rebuild_lock = asyncio.Lock()
@@ -510,7 +527,10 @@ async def serve(
 
     try:
         edit_commands = resolve_edit_commands()
-        http_handler = make_http_handler(ws_port, deck_path.parent, edit_commands)
+        chosen_token = os.environ.get(API_TOKEN_VARIABLE)
+        token = chosen_token or secrets.token_urlsafe(32)
+        api = OpsApi(deck_path, token, rebuild_lock) if allow_edits else None
+        http_handler = make_http_handler(ws_port, deck_path.parent, edit_commands, api)
         # Bind before the Live UI so port conflicts fail fast with a clean message
         try:
             http_server = await asyncio.start_server(http_handler, host, http_port)
@@ -531,13 +551,17 @@ async def serve(
                 http_port,
                 deck_path.parent,
                 get_clients=lambda: len(_state["ws_clients"]),
+                api_token=(f"from {API_TOKEN_VARIABLE}" if chosen_token else token)
+                if allow_edits
+                else None,
             )
             try:
                 async with (
                     http_server,
                     ws_serve(make_ws_handler(ui, edit_commands), host, ws_port),
                 ):
-                    await rebuild(deck_path, ui, levels)
+                    async with rebuild_lock:
+                        await rebuild(deck_path, ui, levels)
                     tasks = [
                         asyncio.create_task(http_server.serve_forever()),
                         asyncio.create_task(
