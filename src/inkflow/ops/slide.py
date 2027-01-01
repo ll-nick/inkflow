@@ -71,6 +71,8 @@ def remove(request: SlideRemoveRequest, context: OpContext) -> ChangeSet:
     is removed.
     """
     removed = list(dict.fromkeys(request.slides))
+    if not removed:
+        raise OpError("name at least one slide")
     noun = "slide" if len(removed) == 1 else "slides"
     summary = f"{noun} {', '.join(removed)} removed"
     return plan_edits([Remove(slide) for slide in removed], context, summary)
@@ -320,8 +322,14 @@ def free_name(name: str, deck: Deck) -> str:
 def _check_files_exist(
     files: Sequence[object], context: OpContext, project_dir: Path
 ) -> None:
+    root = project_dir.resolve()
     for file in files:
-        if isinstance(file, Path) and not (project_dir / file).is_file():
+        if not isinstance(file, Path):
+            continue
+        path = (root / file).resolve()
+        if context.texts_stay_in_project and not path.is_relative_to(root):
+            raise OpError(f"{file.as_posix()} is outside the project")
+        if not path.is_file():
             missing = context.label(project_dir / file)
             with_extension = f"{file.as_posix()}.md"
             is_near = (project_dir / with_extension).is_file()

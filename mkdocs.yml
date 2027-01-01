@@ -99,3 +99,4 @@ nav:
     - Transitions: reference/transitions.md
     - Edits: reference/edits.md
     - CLI: reference/cli.md
+    - HTTP API: reference/http-api.md

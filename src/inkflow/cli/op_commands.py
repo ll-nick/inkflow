@@ -48,6 +48,7 @@ from inkflow.ops.registry import (
     FieldHelp,
     OpGroup,
     RegisteredOp,
+    output_json,
     registered_ops,
 )
 from inkflow.outline import API_VERSION, ValueOutline
@@ -389,8 +390,7 @@ def _read_command(op: RegisteredOp) -> click.Command:
         if isinstance(output, ChangeSet):
             raise TypeError(f"read op {op.name!r} returned a ChangeSet")
         if as_json:
-            payload = {"api": API_VERSION, "op": op.name, **output.to_json()}
-            click.echo(json.dumps(payload, indent=2))
+            click.echo(json.dumps(output_json(op, output), indent=2))
             return
         rendered = output.render()
         if isinstance(rendered, str):

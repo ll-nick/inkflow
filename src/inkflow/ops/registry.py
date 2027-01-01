@@ -34,6 +34,7 @@ __all__ = [
     "OpResult",
     "RegisteredOp",
     "described",
+    "output_json",
     "register",
     "register_group",
     "registered_ops",
@@ -83,6 +84,9 @@ class OpContext:
     project_dir: Path | None
     deck_module: DeckModule | None = None
     """``deck.py`` itself, for ops that write it."""
+    texts_stay_in_project: bool = False
+    """Whether to refuse Markdown and notes from outside the project, which a slide
+    would show to everyone who sees the deck. For requests over the network."""
 
     @property
     def theme(self) -> Theme | None:
@@ -295,6 +299,11 @@ def register(
         return run
 
     return decorate
+
+
+def output_json(op: RegisteredOp, output: OpOutput) -> dict[str, object]:
+    """What a read op returned, as every surface reports it."""
+    return {"api": API_VERSION, "op": op.name, **output.to_json()}
 
 
 def registered_ops() -> list[RegisteredOp]:

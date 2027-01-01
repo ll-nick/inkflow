@@ -34,6 +34,7 @@ commands:
       --host=: Bind address
       --port=: HTTP port
       --ws-port=: WebSocket port
+      --allow-edits: Let external editors change the deck over HTTP
     completion:
       flag:
         deck: ["$files([\".py\"])"]

@@ -22,13 +22,28 @@ from inkflow.server import serve as _serve
 )
 @click.option("--port", default=7777, show_default=True, help="HTTP port")
 @click.option("--ws-port", default=7778, show_default=True, help="WebSocket port")
+@click.option(
+    "--allow-edits",
+    is_flag=True,
+    help="Let external editors change the deck over HTTP, with a token.",
+)
 @click.pass_obj
-def serve(levels: Levels, deck_path: Path, host: str, port: int, ws_port: int) -> None:
+def serve(
+    levels: Levels,
+    deck_path: Path,
+    host: str,
+    port: int,
+    ws_port: int,
+    allow_edits: bool,
+) -> None:
     """Start the presentation server with live reload.
 
     Serves the deck at `http://{host}:{port}` and pushes slide updates over a
     WebSocket whenever a source file changes, swapping content in place without a
     full page reload. Use `--host 0.0.0.0` to expose the server on all interfaces.
+
+    `--allow-edits` turns on the HTTP API for external editors. They need the token
+    that the terminal then shows, or the one in `INKFLOW_API_TOKEN` if that is set.
 
     Keyboard shortcuts in the terminal:
 
@@ -39,7 +54,9 @@ def serve(levels: Levels, deck_path: Path, host: str, port: int, ws_port: int) -
     """
     resolved = resolve_deck_path(deck_path)
     with contextlib.suppress(KeyboardInterrupt):
-        asyncio.run(_serve(resolved, host, port, ws_port, levels))
+        asyncio.run(
+            _serve(resolved, host, port, ws_port, levels, allow_edits=allow_edits)
+        )
 
 
 @main.command("build")

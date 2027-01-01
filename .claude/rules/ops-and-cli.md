@@ -30,8 +30,12 @@ and the CLI command is generated from its registration.
   which is echoed verbatim because Rich would expand tabs and wrap lines.
 - **The output type is passed to `register` explicitly**
   because a return annotation need not resolve at runtime.
-- **`DeckUse` says when the deck is loaded.**
+- **`DeckUse` says when a command loads the deck.** The HTTP API always loads it.
   `OpContext.target_files` is the shared rule that no FILES means sweeping the deck.
+- **Ops also run for requests over HTTP.** A `Path` field has to lie in the project there, `api.py` checks that.
+  An op that takes a text file as `str` checks `OpContext.texts_stay_in_project` itself,
+  because a slide would show any file to everyone who sees the deck.
+  A reference to an SVG may lead outside, as `deck show` prints it for shared layouts.
 - A library function is named after its verb,
   unless that shadows a builtin used in the module's annotations.
 
