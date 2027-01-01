@@ -18,7 +18,7 @@ from html import escape as escape_html
 from http import HTTPStatus
 from pathlib import Path
 from typing import Literal, TypedDict, cast
-from urllib.parse import unquote
+from urllib.parse import unquote, urlsplit
 
 from rich.console import Console
 from rich.live import Live
@@ -26,6 +26,8 @@ from rich.text import Text
 from watchfiles import awatch  # pyright: ignore[reportUnknownVariableType]
 from websockets.asyncio.server import ServerConnection
 from websockets.asyncio.server import serve as ws_serve
+from websockets.http11 import Request as WsRequest
+from websockets.http11 import Response as WsResponse
 
 from inkflow.api import API_ROOT, OpsApi, api_error
 from inkflow.assets import MIME_TYPES, AssetRoots
@@ -201,6 +203,23 @@ async def notify(
 
 
 # ── WebSocket handler ─────────────────────────────────────────────────────────
+
+
+def _refuse_other_websites(
+    connection: ServerConnection, request: WsRequest
+) -> WsResponse | None:
+    """Browsers let any website open a WebSocket, but always name it in ``Origin``."""
+    origin = request.headers.get("Origin")
+    if origin is None:
+        return None
+    # Without the ports, because a tunnel can change the one of the page.
+    page_host = urlsplit(origin).hostname
+    own_host = urlsplit(f"//{request.headers.get('Host', '')}").hostname
+    if page_host is not None and page_host == own_host:
+        return None
+    return connection.respond(
+        HTTPStatus.FORBIDDEN, "Only the presentation itself may connect.\n"
+    )
 
 
 def _coerce_nav_position(
@@ -558,7 +577,12 @@ async def serve(
             try:
                 async with (
                     http_server,
-                    ws_serve(make_ws_handler(ui, edit_commands), host, ws_port),
+                    ws_serve(
+                        make_ws_handler(ui, edit_commands),
+                        host,
+                        ws_port,
+                        process_request=_refuse_other_websites,
+                    ),
                 ):
                     async with rebuild_lock:
                         await rebuild(deck_path, ui, levels)

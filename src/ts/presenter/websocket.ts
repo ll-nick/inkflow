@@ -167,7 +167,7 @@ export function applyIncomingPosition(msg: SyncPosition): void {
 // yanks the others.
 export function connectWS(wsPort: number | null, authoritative: boolean): void {
     if (!wsPort) return;
-    state.ws = new WebSocket(`ws://localhost:${wsPort}`);
+    state.ws = new WebSocket(`ws://${window.location.hostname}:${wsPort}`);
 
     // Set in onopen (which fires before any message): true only while this
     // connection still owes the server's stale connect-time push a discard.

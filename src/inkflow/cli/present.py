@@ -41,6 +41,7 @@ def serve(
     Serves the deck at `http://{host}:{port}` and pushes slide updates over a
     WebSocket whenever a source file changes, swapping content in place without a
     full page reload. Use `--host 0.0.0.0` to expose the server on all interfaces.
+    Everyone who can reach it can then see the deck and move its slides.
 
     `--allow-edits` turns on the HTTP API for external editors. They need the token
     that the terminal then shows, or the one in `INKFLOW_API_TOKEN` if that is set.

@@ -34,6 +34,19 @@ Non-fatal log records from the rebuild travel with the `update` message and show
 A failed build is a separate `error` message shown as a full-screen overlay.
 A static build puts no logs on the page, they go to the CLI.
 
+**The WebSocket refuses pages from another host**,
+because browsers let any website open one.
+The page connects to the host it was opened from, and the server compares that with `Origin`.
+Everyone who can open the deck may move its slides, from another device too.
+
+Two gaps are accepted:
+
+- Ports are ignored, because a tunnel can change them.
+  So another page on the same host may connect.
+- A website that points its own name at this computer (DNS rebinding) gets in,
+  and can read the page over HTTP as well.
+  Allowing only known names would lock out those a router or VPN gives.
+
 # HTTP API
 
 `serve --allow-edits` offers every registered op as `POST /api/v0/<op>`, so a new op needs no code here.

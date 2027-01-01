@@ -9,8 +9,7 @@ import json
 import logging
 import re
 import secrets
-import socket
-from collections.abc import AsyncGenerator, Mapping
+from collections.abc import Mapping
 from dataclasses import MISSING, dataclass, fields
 from pathlib import Path
 from typing import cast
@@ -23,10 +22,11 @@ from inkflow.api import OpsApi, read_fields
 from inkflow.cli import main
 from inkflow.deck_writer import DeckModule
 from inkflow.http_messages import Request
-from inkflow.logging import Levels
 from inkflow.manifest import Deck
 from inkflow.ops import ChangeSet, ConflictError, OpError, registered_ops
 from inkflow.server import make_http_handler
+
+from .serving import once_started, serving
 
 _TOKEN = "s3cret"
 _BEARER = {"Authorization": f"Bearer {_TOKEN}"}
@@ -412,8 +412,6 @@ class TestOtherRequests:
 class TestServe:
     """The API of a server that `serve` started."""
 
-    port: int = 0
-
     @pytest.fixture(autouse=True)
     def _isolated(self, monkeypatch: pytest.MonkeyPatch) -> None:
         def make_up(_bytes: int) -> str:
@@ -425,45 +423,21 @@ class TestServe:
         monkeypatch.setattr(secrets, "token_urlsafe", make_up)
         monkeypatch.delenv("INKFLOW_API_TOKEN", raising=False)
 
-    @contextlib.asynccontextmanager
-    async def _serving(
-        self, project: Path, *, allow_edits: bool = True
-    ) -> AsyncGenerator[None]:
-        with socket.socket() as first, socket.socket() as second:
-            for free in (first, second):
-                free.bind(("127.0.0.1", 0))
-            self.port = cast("int", first.getsockname()[1])
-            ws_port = cast("int", second.getsockname()[1])
-        levels = Levels(logging.INFO, logging.INFO, logging.INFO, None)
-        address = ("127.0.0.1", self.port, ws_port, levels)
-        serving = asyncio.create_task(
-            server.serve(project / "deck.py", *address, allow_edits=allow_edits)
-        )
-        try:
-            yield
-        finally:
-            _ = serving.cancel()
-            _ = await asyncio.gather(serving, return_exceptions=True)
-
-    async def _ask(self, token: str = "made-up") -> int:
+    async def _ask(self, port: int, token: str = "made-up") -> int:
         def ask() -> int:
-            connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+            connection = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
             headers = {"Authorization": f"Bearer {token}"}
             connection.request("POST", "/api/v0/deck.show", headers=headers)
             return connection.getresponse().status
 
-        for _ in range(100):
-            with contextlib.suppress(ConnectionRefusedError):
-                return await asyncio.to_thread(ask)
-            await asyncio.sleep(0.05)
-        raise AssertionError("the server does not start")
+        return await once_started(lambda: asyncio.to_thread(ask))
 
     def _status(
         self, project: Path, token: str = "made-up", *, allow_edits: bool = True
     ) -> int:
         async def run() -> int:
-            async with self._serving(project, allow_edits=allow_edits):
-                return await self._ask(token)
+            async with serving(project, allow_edits=allow_edits) as ports:
+                return await self._ask(ports.http, token)
 
         return asyncio.run(run())
 
@@ -533,17 +507,17 @@ class TestServe:
                 started.set()
                 _ = await may_finish.wait()
 
-            async def op_waits_for_the_rebuild() -> None:
-                asking = asyncio.create_task(self._ask())
+            async def op_waits_for_the_rebuild(port: int) -> None:
+                asking = asyncio.create_task(self._ask(port))
                 done, _ = await asyncio.wait({asking}, timeout=0.3)
                 assert not done
                 may_finish.set()
                 assert await asking == 200
 
             monkeypatch.setattr(server, "rebuild", rebuild)
-            async with self._serving(project):
+            async with serving(project, allow_edits=True) as ports:
                 _ = await asyncio.wait_for(started.wait(), timeout=10)
-                await op_waits_for_the_rebuild()
+                await op_waits_for_the_rebuild(ports.http)
 
                 may_finish.clear()
                 started.clear()
@@ -554,7 +528,7 @@ class TestServe:
                         _ = await asyncio.wait_for(started.wait(), timeout=0.1)
                         break
                 assert started.is_set()
-                await op_waits_for_the_rebuild()
+                await op_waits_for_the_rebuild(ports.http)
 
         asyncio.run(run())
 

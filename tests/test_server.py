@@ -9,6 +9,9 @@ from typing import cast
 from unittest.mock import MagicMock
 
 import pytest
+from websockets.asyncio.client import connect
+from websockets.exceptions import InvalidStatus
+from websockets.typing import Origin
 
 from inkflow import server
 from inkflow.assets import AssetRoots
@@ -24,6 +27,8 @@ from inkflow.server import (
     build_html,
     rebuild,
 )
+
+from .serving import once_started, serving
 
 _EMPTY_STATE: State = {
     "slides": [],
@@ -327,3 +332,79 @@ def test_a_mistake_in_deck_py_is_shown_without_a_traceback(
     ui.set_error.assert_called_once_with(  # pyright: ignore[reportAny]
         "deck.py:3: slide name 'a.svg' cannot have a file extension. Write Slide(\"a\")"
     )
+
+
+# ── Who may connect to the WebSocket ──────────────────────────────────────────
+
+
+def _may_connect(
+    project: Path, monkeypatch: pytest.MonkeyPatch, origin: str | None, host: str
+) -> bool:
+    """Connect to a running server as a page from ``origin`` that asks for ``host``."""
+    # The server keeps its state in the module.
+    monkeypatch.setattr(server, "_state", _state())
+    (project / "deck.py").write_text(
+        "from inkflow import Deck\ndef main():\n    return Deck(slides=[])\n",
+        encoding="utf-8",
+    )
+
+    async def run() -> bool:
+        async with serving(project) as ports:
+
+            async def receive_first_message() -> str | bytes:
+                async with connect(
+                    f"ws://{host}",
+                    host="127.0.0.1",
+                    port=ports.ws,
+                    origin=None if origin is None else Origin(origin),
+                    proxy=None,
+                ) as websocket:
+                    return await websocket.recv()
+
+            try:
+                message = await once_started(receive_first_message)
+            except InvalidStatus as refused:
+                assert refused.response.status_code == 403
+                return False
+            received = cast("dict[str, object]", json.loads(message))
+            assert received["type"] == "position"
+            return True
+
+    return asyncio.run(run())
+
+
+@pytest.mark.parametrize(
+    ("origin", "host"),
+    [
+        ("http://localhost:7777", "localhost:7778"),
+        ("http://192.168.0.5:7777", "192.168.0.5:7778"),
+        ("http://[::1]:7777", "[::1]:7778"),
+        # A tunnel that gives the page another port.
+        ("http://localhost:9000", "localhost:7778"),
+        # A program, because a browser always sends an origin.
+        (None, "localhost:7778"),
+    ],
+)
+def test_the_page_of_the_deck_may_connect(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, origin: str | None, host: str
+) -> None:
+    assert _may_connect(tmp_path, monkeypatch, origin, host)
+
+
+@pytest.mark.parametrize(
+    ("origin", "host"),
+    [
+        ("https://evil.example", "localhost:7778"),
+        ("http://localhost.evil.example:7777", "localhost:7778"),
+        ("http://evil-deck.example", "deck.example:7778"),
+        ("http://192.168.0.5:7777", "localhost:7778"),
+        # Something else that runs on the computer of a visitor.
+        ("http://localhost:3000", "192.168.0.5:7778"),
+        # A file from disk or a sandboxed frame, which any website can make.
+        ("null", "localhost:7778"),
+    ],
+)
+def test_another_website_may_not_connect(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, origin: str, host: str
+) -> None:
+    assert not _may_connect(tmp_path, monkeypatch, origin, host)

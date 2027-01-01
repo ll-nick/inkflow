@@ -3281,7 +3281,7 @@
   }
   function connectWS(wsPort, authoritative) {
     if (!wsPort) return;
-    state.ws = new WebSocket(`ws://localhost:${wsPort}`);
+    state.ws = new WebSocket(`ws://${window.location.hostname}:${wsPort}`);
     let firstPositionPending = false;
     state.ws.onopen = () => {
       wsDot.className = "connected";
