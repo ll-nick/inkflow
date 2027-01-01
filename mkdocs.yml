@@ -34,8 +34,14 @@ theme:
 extra_css:
   - stylesheets/extra.css
 
+extra:
+  version:
+    provider: mike
+
 plugins:
   - search
+  - mike:
+      canonical_version: latest
   - mkdocstrings:
       custom_templates: docs/theme_overrides
       handlers:

@@ -4,9 +4,14 @@ on:
   push:
     branches:
       - main
+  workflow_call:
 
 permissions:
   contents: write
+
+# Not one group for all: a newer push to main would cancel a release that waits in it.
+concurrency:
+  group: docs-deploy-${{ github.ref }}
 
 jobs:
   deploy:
@@ -24,4 +29,24 @@ jobs:
 
       - run: uv run mkdocs build --strict
 
-      - run: uv run mkdocs gh-deploy --force
+      # gh-pages is the only copy of the older versions. Its root also holds a handwritten
+      # 404.html, which leads links without a version to latest. Never rebuild it from scratch.
+      - name: Publish this version
+        shell: bash # with pipefail, unlike the default
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch --depth=1 origin gh-pages
+          if [ "$GITHUB_REF_TYPE" != tag ]; then
+            uv run mike deploy --push dev
+            exit
+          fi
+          VERSION="${GITHUB_REF_NAME#v}"
+          NEWEST=$(git ls-remote --tags --refs origin | sed -nE 's|.*/v([0-9]+\.[0-9]+\.[0-9]+)$|\1|p' | sort -V | tail -n 1)
+          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "$VERSION is a pre-release, its docs are not published"
+          elif [ "$VERSION" = "$NEWEST" ]; then
+            uv run mike deploy --push --update-aliases "${VERSION%.*}" latest
+          else
+            uv run mike deploy --push "${VERSION%.*}"
+          fi

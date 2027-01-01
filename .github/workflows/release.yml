@@ -40,3 +40,9 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: gh release create "$GITHUB_REF_NAME" dist/* --generate-notes
+
+  docs:
+    needs: release
+    permissions:
+      contents: write
+    uses: ./.github/workflows/docs-deploy.yml
