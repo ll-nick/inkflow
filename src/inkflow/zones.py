@@ -4,14 +4,19 @@ import itertools
 import re
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, field, replace
+from typing import cast
 
 from lxml import etree
+from markdown_it import MarkdownIt
+from markdown_it.rules_block import StateBlock
+from markdown_it.rules_block.html_block import HTML_SEQUENCES, html_block
 
 from inkflow.animations import Animation, FadeIn
 from inkflow.assets import AssetSource
 from inkflow.enums import Trigger
 from inkflow.manifest import Media, TextBox, Video, ZoneContent
 from inkflow.markdown import (
+    create_parser,
     html_fragment_to_xml,
     markdown_to_html,
     render_md_with_steps,
@@ -33,20 +38,103 @@ from inkflow.svgio import SvgElement
 # into zones and chunks, then turns those into TextBox/Media for each layout zone.
 # All Markdown-to-HTML rendering is delegated to ``inkflow.markdown``.
 
-# ── Shared regex primitives ───────────────────────────────────────────────────
+# ── Finding the markers ──────────────────────────────────────────────────────
 
-_PARAM = rf"(?:\s+{NAME}={VALUE})*"
-_NOT_STEP = r"(?!steps?\b)"
+_STEPS_END = "steps end"
+_STEP_MARKERS = ("step", "steps", _STEPS_END)
+_MARKER_LINE = re.compile(
+    rf"::(?P<name>{_STEPS_END}|steps?|(?!steps?\b){NAME})"
+    + rf"(?P<params>(?:\s+{NAME}={VALUE})*)::\s*"
+)
+# Possessive, else many comments in a row could match in exponentially many ways.
+_NOTHING_SHOWN = re.compile(r"(?:\s|(?><!--.*?-->))*+", re.DOTALL)
 
-_ZONE_PATTERN = re.compile(
-    rf"^::({_NOT_STEP}{NAME})({_PARAM})::\s*$",
-    re.MULTILINE,
-)
-_STEP_PATTERN = re.compile(rf"^::step({_PARAM})::\s*$", re.MULTILINE)
-_STEPS_BLOCK_RE = re.compile(
-    rf"^::steps({_PARAM})::\s*\n(.*?)(?:^::steps end::\s*$|\Z)",
-    re.MULTILINE | re.DOTALL,
-)
+
+def _match_marker(state: StateBlock, line: int) -> re.Match[str] | None:
+    start = state.bMarks[line]
+    # In a quote the line starts behind the ``>``, and there it is no marker.
+    if start > 0 and state.src[start - 1] != "\n":
+        return None
+    return _MARKER_LINE.fullmatch(state.src, start, state.eMarks[line])
+
+
+def _marker_rule(state: StateBlock, start: int, _end: int, silent: bool) -> bool:
+    match = _match_marker(state, start)
+    if match is None:
+        return False
+    if not silent:
+        token = state.push("marker", "", 0)
+        token.map = [start, start + 1]
+        token.meta = {"marker": _Marker(match["name"], match["params"])}
+        state.line = start + 1
+    return True
+
+
+def _ends_at_a_blank_line(html_line: str) -> bool:
+    for opening, closing, _ in HTML_SEQUENCES:
+        if opening.search(html_line):
+            return closing.search("") is not None
+    return False
+
+
+def _html_rule(state: StateBlock, start: int, end: int, silent: bool) -> bool:
+    """Lets a marker end HTML that a blank line would end."""
+    first = state.bMarks[start] + state.tShift[start]
+    if not silent and _ends_at_a_blank_line(state.src[first : state.eMarks[start]]):
+        for line in range(start + 1, end):
+            if state.isEmpty(line):
+                break
+            if _match_marker(state, line):
+                html = state.src[first : state.bMarks[line]]
+                if html.rfind("<!--") <= html.rfind("-->"):
+                    end = line
+                    break
+    return html_block(state, start, end, silent)
+
+
+def _create_structure_parser() -> MarkdownIt:
+    parser = create_parser()
+    # The parser skips the rest of the file where the nesting gets deeper than this.
+    parser.options["maxNesting"] = 100
+    rules = parser.block.ruler
+    interrupts = ["paragraph", "reference", "blockquote", "list"]
+    rules.before("table", "marker", _marker_rule, {"alt": interrupts})
+    rules.at("html_block", _html_rule, {"alt": interrupts[:3]})
+    return parser
+
+
+_structure_parser = _create_structure_parser()
+
+
+@dataclass(frozen=True)
+class _Marker:
+    name: str
+    raw_params: str
+
+    @property
+    def params(self) -> _ParamMap:
+        return split_parameters(self.raw_params).named
+
+
+_Piece = str | _Marker
+
+
+def _read_pieces(source: str) -> list[_Piece]:
+    """The Markdown between the markers, and the markers. Starts with Markdown.
+
+    The Markdown parser finds the markers, so it decides what is code or a comment.
+    """
+    text = source.replace("\r\n", "\n").replace("\r", "\n")
+    lines = text.split("\n")
+    pieces: list[_Piece] = []
+    position = 0
+    for token in _structure_parser.parse(text):
+        if token.type == "marker" and token.map is not None:
+            start, end = token.map
+            marker = cast("_Marker", token.meta["marker"])
+            pieces += ["\n".join(lines[position:start]), marker]
+            position = end
+    return [*pieces, "\n".join(lines[position:])]
 
 
 # ── Public output types ───────────────────────────────────────────────────────
@@ -100,46 +188,37 @@ class ParsedMarkdown:
 # ── Step / steps parsing ──────────────────────────────────────────────────────
 
 
-def _split_on_steps(segment: str) -> list[Chunk]:
-    """Split a segment into text chunks separated by ``_StepMarker`` boundaries.
-
-    ``_STEP_PATTERN`` has a capture group (the marker's params), so ``re.split``
-    interleaves the captured param string between the text parts:
-    ``[text, params, text, params, …, text]``.
-    """
-    parts = _STEP_PATTERN.split(segment)
-    chunks: list[Chunk] = [parts[0]]
-    for i in range(1, len(parts), 2):
-        chunks.append(_StepMarker(split_parameters(parts[i] or "").named))
-        chunks.append(parts[i + 1])
-    return chunks
-
-
-def _split_steps(text: str) -> list[Chunk]:
-    """Split text on ::step:: markers and ::steps:: blocks.
+def _read_chunks(pieces: Sequence[_Piece]) -> list[Chunk]:
+    """The content of one zone. Empty if there is nothing in it.
 
     Returns a list of Chunk values where:
     - str values are regular text segments (may be empty)
     - _StepMarker values mark a step boundary and carry its ``type=``/params
     - _StepsBlock values carry a block whose items reveal individually
     """
-    result: list[Chunk] = []
-    pos = 0
-
-    for m in _STEPS_BLOCK_RE.finditer(text):
-        before = text[pos : m.start()]
-        if before.strip():
-            result.extend(_split_on_steps(before))
-        # Inner ::step:: markers are stripped;
-        # the block-level type applies to all items.
-        block_text = _STEP_PATTERN.sub("", m.group(2)).strip()
-        if block_text:
-            result.append(_StepsBlock(block_text, split_parameters(m.group(1)).named))
-        pos = m.end()
-
-    result.extend(_split_on_steps(text[pos:]))
-
-    return result
+    if all(isinstance(p, str) and _NOTHING_SHOWN.fullmatch(p) for p in pieces):
+        return []
+    chunks: list[Chunk] = []
+    block: _StepsBlock | None = None
+    for piece in pieces:
+        if isinstance(piece, str):
+            if block is None:
+                # Indentation at the very start is from the file, not meant as code.
+                chunks.append(piece.strip("\n") if chunks else piece.strip())
+            else:
+                block.text = f"{block.text}\n\n{piece}".strip()
+        elif piece.name == _STEPS_END:
+            if block is None:
+                # Shown, so that the author notices it.
+                chunks.append(f"::{_STEPS_END}::")
+            block = None
+        elif piece.name == "steps":
+            block = _StepsBlock("", piece.params)
+            chunks.append(block)
+        elif block is None:
+            # Within a block, the block-level type applies to all items.
+            chunks.append(_StepMarker(piece.params))
+    return [c for c in chunks if not isinstance(c, _StepsBlock) or c.text]
 
 
 # ── Reveal animation resolution ───────────────────────────────────────────────
@@ -210,68 +289,60 @@ def _spec_trigger(spec: _RevealSpec) -> Trigger:
 # ── Zone parsing ──────────────────────────────────────────────────────────────
 
 
-def _auto_extract(text: str) -> _ZoneChunks:
+def _split_heading(text: str, prefix: str) -> tuple[str, str] | None:
+    """The heading and what follows it, if only comments are above it."""
+    above = _NOTHING_SHOWN.match(text)
+    start = above.end() if above else 0
+    if not text.startswith(prefix, start) or text[:start].rpartition("\n")[2]:
+        return None
+    heading, _, rest = text[start:].partition("\n")
+    return heading.rstrip(), rest
+
+
+def _auto_extract(
+    pieces: Sequence[_Piece], *, may_indent_title: bool = False
+) -> _ZoneChunks:
     zones: _ZoneChunks = {}
-    lines = text.splitlines(keepends=True)
-    i = 0
-    n = len(lines)
+    text, *others = pieces
+    assert isinstance(text, str)
+    title = _split_heading(text.lstrip() if may_indent_title else text, "# ")
+    if title:
+        heading, text = title
+        zones["title"] = [heading]
+        subtitle = _split_heading(text, "## ")
+        if subtitle:
+            heading, text = subtitle
+            zones["subtitle"] = [heading]
 
-    # Extract leading # H1
-    while i < n and not lines[i].strip():
-        i += 1
-    if i < n and lines[i].startswith("# "):
-        zones["title"] = [lines[i].rstrip()]
-        i += 1
-
-        # Check for ## H2 immediately following (only blank lines between)
-        j = i
-        while j < n and not lines[j].strip():
-            j += 1
-        if j < n and lines[j].startswith("## "):
-            zones["subtitle"] = [lines[j].rstrip()]
-            i = j + 1
-
-    rest = "".join(lines[i:]).strip()
-    if rest:
-        zones["content"] = _split_steps(rest)
+    content = _read_chunks([text, *others])
+    if content:
+        zones["content"] = content
 
     return zones
 
 
 def parse_markdown_zones(source: str) -> ParsedMarkdown:
-    text = source
-
-    markers = list(_ZONE_PATTERN.finditer(text))
-    if not markers:
-        extracted = _auto_extract(text)
-        return ParsedMarkdown(
-            zones=extracted,
-            params={},
-            auto_zones=frozenset(extracted.keys()),
-        )
-
-    zones: _ZoneChunks = {}
-    params: _ZoneParams = {}
-
-    # Content before the first marker:
+    # Content before the first zone marker:
     # auto-extract title/subtitle, remainder → "content"
-    before = text[: markers[0].start()].strip()
-    auto_zones: frozenset[str] = frozenset()
-    if before:
-        extracted_before = _auto_extract(before)
-        zones.update(extracted_before)
-        auto_zones = frozenset(extracted_before.keys())
+    unmarked: list[_Piece] = []
+    sections: list[tuple[_Marker, list[_Piece]]] = []
+    for piece in _read_pieces(source):
+        if isinstance(piece, _Marker) and piece.name not in _STEP_MARKERS:
+            sections.append((piece, []))
+        elif sections:
+            sections[-1][1].append(piece)
+        else:
+            unmarked.append(piece)
 
-    for idx, m in enumerate(markers):
-        zone_name = m.group(1)
-        raw_params = m.group(2)
-        start = m.end()
-        end = markers[idx + 1].start() if idx + 1 < len(markers) else len(text)
-        section = text[start:end].strip()
-        if section:
-            zones[zone_name] = _split_steps(section)
-        if raw_params.strip():
-            params[zone_name] = split_parameters(raw_params).named
+    zones = _auto_extract(unmarked, may_indent_title=bool(sections))
+    auto_zones = frozenset(zones)
+    params: _ZoneParams = {}
+    for marker, pieces in sections:
+        chunks = _read_chunks(pieces)
+        if chunks:
+            zones[marker.name] = chunks
+        if marker.params:
+            params[marker.name] = marker.params
 
     return ParsedMarkdown(zones=zones, params=params, auto_zones=auto_zones)
 

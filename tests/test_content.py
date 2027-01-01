@@ -14,6 +14,7 @@ from inkflow.content import substitute_zone_numbers as _substitute_zone_numbers_
 from inkflow.enums import Align, MediaAlign, MediaFit, Muted, VAlign
 from inkflow.logging import collect_logs
 from inkflow.manifest import Image, Media, TextBox, Video
+from inkflow.markdown import markdown_to_html
 from inkflow.svgio import SvgElement, parse_svg, serialize_svg
 
 # String adapters: the content DOM functions now take and return an element (parse
@@ -300,6 +301,13 @@ class TestContentRobustness:
         fo = root.find('.//*[@id="zone-content"]')
         assert fo is not None
         assert fo.find(f".//{{{ns.XHTML}}}br") is not None
+
+    def test_a_comment_between_blocks(self) -> None:
+        html = markdown_to_html("one\n\n<!-- note -->\n\ntwo")
+        result = substitute_content(_ZONE_SVG, {"zone-content": TextBox(text=html)})
+        root = etree.fromstring(result.encode())
+        paragraphs = root.findall(f".//{{{ns.XHTML}}}p")
+        assert [paragraph.text for paragraph in paragraphs] == ["one", "two"]
 
     def test_zero_dimension_media_no_crash(self) -> None:
         # F-028: zero-width zone must not raise ZeroDivisionError.

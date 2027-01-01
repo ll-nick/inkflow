@@ -162,9 +162,7 @@ class TestParseMarkdownZones:
             encoding="utf-8",
         )
         zones = parse_markdown_zones(md.read_text(encoding="utf-8")).zones
-        blocks = [c for c in zones["content"] if isinstance(c, _StepsBlock)]
-        assert len(blocks) == 1
-        assert "::step::" not in blocks[0].text
+        assert zones["content"] == ["", _StepsBlock("- A\n\n- B"), ""]
 
     def test_steps_block_optional_end(self, tmp_path: Path) -> None:
         md = tmp_path / "slide.md"
@@ -188,15 +186,15 @@ class TestParseMarkdownZones:
 
 class TestAutoExtract:
     def test_h1_goes_to_title(self) -> None:
-        zones = _auto_extract("# My Heading\n\nSome body.\n")
+        zones = _auto_extract(["# My Heading\n\nSome body.\n"])
         assert zones.get("title") == ["# My Heading"]
 
     def test_h2_immediately_after_h1_goes_to_subtitle(self) -> None:
-        zones = _auto_extract("# Title\n## Subtitle\n\nBody.\n")
+        zones = _auto_extract(["# Title\n## Subtitle\n\nBody.\n"])
         assert zones.get("subtitle") == ["## Subtitle"]
 
     def test_h2_after_body_stays_in_content(self) -> None:
-        zones = _auto_extract("# Title\n\nBody text.\n\n## Not a subtitle\n")
+        zones = _auto_extract(["# Title\n\nBody text.\n\n## Not a subtitle\n"])
         assert "subtitle" not in zones
         content_text = "".join(
             c for c in zones.get("content", []) if isinstance(c, str)
@@ -204,13 +202,146 @@ class TestAutoExtract:
         assert "Not a subtitle" in content_text
 
     def test_no_heading_all_to_content(self) -> None:
-        zones = _auto_extract("Just plain text.\n")
+        zones = _auto_extract(["Just plain text.\n"])
         assert "title" not in zones
         assert "content" in zones
 
     def test_title_zone_contains_markdown_heading(self) -> None:
-        zones = _auto_extract("# My Title\n\nBody.\n")
+        zones = _auto_extract(["# My Title\n\nBody.\n"])
         assert zones["title"] == ["# My Title"]
+
+
+class TestWhereMarkersCount:
+    @pytest.mark.parametrize(
+        "marker",
+        ["::left::", "::notes::", "::step::", "::steps::\n- a\n::steps end::"],
+    )
+    @pytest.mark.parametrize(
+        "around",
+        [
+            "<!--\n{}\n\nold -- text\n-->",
+            "<div>\n<!--\n{}\n-->\n</div>",
+            "```md\n{}\n```",
+            "~~~\n\n{}\n~~~",
+            "<style>\n{}\n</style>",
+            "$$\n{}\n$$",
+        ],
+    )
+    def test_not_in_comments_or_code(self, around: str, marker: str) -> None:
+        zones = parse_markdown_zones(f"a\n\n{around.format(marker)}\n\nb").zones
+        assert list(zones) == ["content"]
+        [text] = zones["content"]
+        assert isinstance(text, str)
+        assert (text[0], text[-1]) == ("a", "b")
+
+    @pytest.mark.parametrize("before", ["a", "- a", "> a"])
+    def test_not_in_a_comment_directly_below_text(self, before: str) -> None:
+        text = f"{before}\n<!--\n::left::\n-->\nb"
+        assert parse_markdown_zones(text).zones == {"content": [text]}
+
+    @pytest.mark.parametrize("line", ["> ::left::", "  ::left::", "- ::left::"])
+    def test_only_at_the_start_of_a_line(self, line: str) -> None:
+        zones = parse_markdown_zones(f"a\n\n{line}\n\nb").zones
+        assert zones == {"content": [f"a\n\n{line}\n\nb"]}
+
+    def test_a_marker_is_no_heading(self) -> None:
+        zones = parse_markdown_zones("::left::\n---\nb").zones
+        assert zones == {"left": ["---\nb"]}
+
+    @pytest.mark.parametrize(
+        "before",
+        [
+            "text",
+            "- item",
+            "> quote",
+            "a | b\n--|--\n1 | 2",
+            "Term\n: definition",
+            "[^1]: footnote",
+            "[name]: http://x",
+            "<div>\nhtml\n</div>",
+            "<br>",
+            "a\n\n  <div>\n  html\n  </div>",
+            "\n".join("  " * level + "- a" for level in range(15)),
+            "<style-guide>\na\n</style-guide>",
+            "<div>\n<!-- a -->\n</div>",
+            "<pre>\ncode\n</pre>",
+            "```\ncode\n```",
+        ],
+    )
+    def test_no_blank_line_is_needed(self, before: str) -> None:
+        zones = parse_markdown_zones(f"{before}\n::left::\nx").zones
+        assert zones == {"content": [before], "left": ["x"]}
+
+    def test_an_end_without_a_block_is_shown(self) -> None:
+        zones = parse_markdown_zones("a\n\n::steps end::\n\nb").zones
+        assert zones == {"content": ["a", "::steps end::", "b"]}
+
+    def test_steps_blocks_end(self) -> None:
+        text = (
+            "::steps::\n- a\n::steps end::\nb\n"
+            + "::steps::\n- c\n::steps type=Draw::\n- d"
+        )
+        assert parse_markdown_zones(text).zones["content"] == [
+            "",
+            _StepsBlock("- a"),
+            "b",
+            _StepsBlock("- c"),
+            _StepsBlock("- d", {"type": "Draw"}),
+        ]
+
+    def test_a_step_alone_fills_a_zone(self) -> None:
+        zones = parse_markdown_zones("::left::\n::step::").zones
+        assert zones == {"left": ["", _StepMarker(), ""]}
+
+    def test_an_indented_title(self) -> None:
+        zones = parse_markdown_zones("  # T\n\n::left::\nx").zones
+        assert zones == {"title": ["# T"], "left": ["x"]}
+        # Only with a zone marker, so that decks keep their layout.
+        assert parse_markdown_zones("  # T\n\nx").zones == {"content": ["# T\n\nx"]}
+
+    def test_indentation_is_code_except_at_the_start(self) -> None:
+        zones = parse_markdown_zones("::left::\n    a\n::step::\n    code").zones
+        assert zones == {"left": ["a", _StepMarker(), "    code"]}
+
+
+class TestComments:
+    @pytest.mark.parametrize(
+        "comment", ["<!-- a -->", "<!-- a --> <!-- b -->", "<!--\na\n\nb -- c\n-->"]
+    )
+    def test_a_title_after_a_comment(self, comment: str) -> None:
+        zones = parse_markdown_zones(
+            f"{comment}\n\n# T\n{comment}\n## S\n\nbody\n\n{comment}"
+        ).zones
+        assert zones == {
+            "title": ["# T"],
+            "subtitle": ["## S"],
+            "content": [f"body\n\n{comment}"],
+        }
+
+    def test_only_a_comment_does_not_fill_a_zone(self) -> None:
+        text = "# T\n\n<!-- a -->\n\n::left::\n<!-- b -->\n\n::right::\nx"
+        assert parse_markdown_zones(text).zones == {"title": ["# T"], "right": ["x"]}
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "a\n<!-- b -->\nc",
+            "- a\n<!-- - b -->\n- c",
+            "- a\n\n<!-- -->\n\n- c",
+            "- a\n\n<!-- -->\n\n    code",
+        ],
+    )
+    def test_a_comment_separates_as_in_any_markdown(self, text: str) -> None:
+        assert parse_markdown_zones(text).zones == {"content": [text]}
+
+    def test_text_behind_a_comment_stays(self) -> None:
+        zones = parse_markdown_zones("<!-- a --> # b\n\nc").zones
+        assert zones == {"content": ["<!-- a --> # b\n\nc"]}
+
+    def test_many_comments_are_read_quickly(self) -> None:
+        # If this hangs, a pattern tries every way to split the comments.
+        text = "<!-- a -->\n" * 50 + "b"
+        assert parse_markdown_zones(text).zones == {"content": [text]}
 
 
 class TestChunksToHtml:
