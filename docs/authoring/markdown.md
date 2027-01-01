@@ -60,7 +60,25 @@ Content for the left side.
 Content for the right side.
 ```
 
+A marker stands on a line of its own.
+It has no effect inside a code block or an HTML comment.
+
 Explicit markers always win over the automatic routing.
+
+### Comments
+
+An HTML comment does not appear on the slide.
+Use it for a reminder, or to leave out a part of the slide for a while:
+
+```markdown
+# My slide title
+
+<!--
+::step::
+
+Maybe next time.
+-->
+```
 
 ## Alignment inside a zone
 

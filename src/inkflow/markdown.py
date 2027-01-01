@@ -65,16 +65,20 @@ def _math_to_mathml(content: str, options: _MathOpts) -> str:
     return _latex_to_mathml(content, display=display)
 
 
-_md = (
-    MarkdownIt(options_update={"html": True})
-    .enable(["table", "strikethrough"])
-    .use(dollarmath_plugin, renderer=_math_to_mathml)
-    .use(tasklists_plugin)
-    .use(footnote_plugin)
-    .use(deflist_plugin)
-    .use(attrs_plugin)
-    .use(attrs_block_plugin)
-)
+def create_parser() -> MarkdownIt:
+    return (
+        MarkdownIt(options_update={"html": True})
+        .enable(["table", "strikethrough"])
+        .use(dollarmath_plugin, renderer=_math_to_mathml)
+        .use(tasklists_plugin)
+        .use(footnote_plugin)
+        .use(deflist_plugin)
+        .use(attrs_plugin)
+        .use(attrs_block_plugin)
+    )
+
+
+_md = create_parser()
 
 
 # ── Fence info / highlight-spec parsing ───────────────────────────────────────
@@ -269,11 +273,15 @@ def html_fragment_to_xml(html: str) -> str:
     must be well-formed. Parse with lxml's tolerant HTML parser and re-emit as XML:
     void elements close, embedded MathML is preserved. Falls back to XML-escaped
     text if the fragment cannot be made well-formed.
+
+    Comments and processing instructions are dropped. HTML allows some that XML
+    does not, such as a comment with ``--`` in it, and callers expect only elements.
     """
     if not html:
         return ""
     try:
-        root = etree.fromstring(f"<div>{html}</div>", etree.HTMLParser())
+        parser = etree.HTMLParser(remove_comments=True, remove_pis=True)
+        root = etree.fromstring(f"<div>{html}</div>", parser)
         div = root.find(".//div")
         if div is None:
             return escape(html)

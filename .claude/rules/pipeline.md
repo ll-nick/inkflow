@@ -44,6 +44,12 @@ What is written in `svg`, `md` or `notes` wins over that convention and has to e
 - Only `svg` is required to exist by convention.
   `verify` therefore lists unused files, the one place where a misnamed `.md` shows.
 
+## Markers in Markdown
+
+The Markdown parser finds the `::markers::`, through a rule of our own.
+Only it knows what is code or a comment, so never search the source for them.
+The text between two markers is then rendered on its own.
+
 ## Steps
 
 `StepResolver` is the only place a trigger becomes a step number.

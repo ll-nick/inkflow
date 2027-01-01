@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import pytest
 from lxml import etree
 
 from inkflow.markdown import (
@@ -25,6 +26,18 @@ class TestHtmlFragmentToXml:
     def test_preserves_embedded_mathml(self) -> None:
         html = markdown_to_html(r"$e^{i\pi}$")
         assert "Math/MathML" in html_fragment_to_xml(html)
+
+    @pytest.mark.parametrize(
+        "comment", ["<!-- note -->", "<!-- a -- b -->", "<?php note ?>"]
+    )
+    def test_drops_comments_but_not_the_text_around(self, comment: str) -> None:
+        assert html_fragment_to_xml(f"<p>a{comment}b</p>") == "<p>ab</p>"
+        assert html_fragment_to_xml(f"{comment}<p>a</p>{comment}") == "<p>a</p>"
+        assert html_fragment_to_xml(comment) == ""
+
+    def test_keeps_a_comment_shown_as_code(self) -> None:
+        html = markdown_to_html("`<!-- note -->`")
+        assert "&lt;!-- note --&gt;" in html_fragment_to_xml(html)
 
 
 class TestMath:
