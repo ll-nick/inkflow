@@ -22,8 +22,23 @@ The transport depends on how the deck is running,
 though the behaviour is the same either way.
 
 **Under `inkflow serve`,** position travels over the same WebSocket used for live
-reload. Any number of windows can join, in any browser, including another device
-on the network. Just open the URL.
+reload. Any number of windows can join, in any browser.
+
+To join from another device on the network, start the server with `--host 0.0.0.0`
+and open `http://<address of your computer>:7777` there.
+The device also has to reach the WebSocket port, 7778 by default.
+
+!!! warning "On a shared network"
+
+    With `--host 0.0.0.0`, everyone who can reach your computer can see the deck,
+    move its slides, and use the [Edit button](presenter-panel.md#editing-a-slide),
+    which can open the deck's files in the editor on your computer.
+    On a network you do not trust, leave `--host` out and use an SSH tunnel for both ports,
+    then open `http://localhost:7777`:
+
+    ```bash
+    ssh -L 7777:localhost:7777 -L 7778:localhost:7778 <address of your computer>
+    ```
 
 **In an exported build,** including a deck opened straight from disk with no
 server at all, there is no WebSocket. Two windows sync directly instead:
