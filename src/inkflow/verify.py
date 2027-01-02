@@ -177,6 +177,7 @@ def _check_default_zone(
     project_dir: Path,
     zone_ids: set[str],
     default_zone: str,
+    theme: Theme | None,
 ) -> list[Issue]:
     try:
         md = load_md(slide, project_dir)
@@ -184,15 +185,14 @@ def _check_default_zone(
         return []
     if md is None:
         return []
-    # verify only reads the zone structure, so the asset sources are the plain
-    # project-rooted ones: nothing it returns depends on how a reference resolves.
-    source = AssetSource.for_deck(AssetRoots(project_dir))
     try:
+        theme_dir = theme.asset_dir() if theme is not None else None
+        roots = AssetRoots(project_dir, theme_dir)
         build_slide_content(
             parse_markdown_zones(md.text),
             slide.zones,
-            source,
-            source,
+            AssetSource.for_text(roots, md.path),
+            AssetSource.for_deck(roots),
             available_zones=zone_ids,
             default_zone=default_zone,
         )
@@ -373,7 +373,7 @@ def verify_slide(
     issues += _check_media(slide, project_dir)
     issues += _check_zones(slide, project_dir, zone_ids)
     issues += _check_animations(slide, all_ids, project_dir)
-    issues += _check_default_zone(slide, project_dir, zone_ids, default_zone)
+    issues += _check_default_zone(slide, project_dir, zone_ids, default_zone, theme)
     issues += _check_layout_content(slide, project_dir, own_zones)
     issues += _check_overlays(overlay_chains)
     issues += [

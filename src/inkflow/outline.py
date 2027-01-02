@@ -343,15 +343,13 @@ class _SlideOutliner:
         parents = [self._reference(parent) for parent in chain]
         zone_ids = doc.zone_ids()
         default_zone = resolve_default_zone(doc.root, zone_ids)
-        # Only the zone structure matters here, so references resolve against the
-        # plain project roots: nothing reported depends on where an asset points.
-        plain_source = AssetSource.for_deck(AssetRoots(self.project_dir))
+        md_path = find_md(slide, self.project_dir) if parsed is not None else None
         try:
             filled = build_slide_content(
                 parsed,
                 slide.zones,
-                plain_source,
-                plain_source,
+                AssetSource.for_text(roots, md_path),
+                AssetSource.for_deck(roots),
                 available_zones=zone_ids,
                 default_zone=default_zone,
             ).content

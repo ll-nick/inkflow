@@ -150,6 +150,11 @@ class AssetSource:
         """References written in ``deck.py`` itself, including text in it."""
         return cls(roots, roots.project_dir, "deck.py")
 
+    @classmethod
+    def for_text(cls, roots: AssetRoots, path: Path | None) -> AssetSource:
+        """References in loaded text: its own file, or ``deck.py`` if written there."""
+        return cls.for_deck(roots) if path is None else cls.for_file(roots, path)
+
     def ref(self, ref: str) -> str:
         if not is_local_ref(ref):
             return ref

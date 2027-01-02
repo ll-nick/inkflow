@@ -155,6 +155,29 @@ class TestMissingFile:
         assert Path("dirty.svg").read_text(encoding="utf-8") == before
 
 
+class TestAssetWarnings:
+    @pytest.mark.parametrize("command", [["verify"], ["deck", "show"]])
+    def test_markdown_paths_are_relative_to_the_markdown_file(
+        self, runner: CliRunner, project: Path, command: list[str]
+    ) -> None:
+        (project / "deck.py").write_text(
+            "from inkflow import Deck, Slide\n\n\n"
+            + "def main() -> Deck:\n"
+            + '    return Deck(slides=[Slide("photo", svg="content")])\n',
+            encoding="utf-8",
+        )
+        (project / "slides").mkdir(exist_ok=True)
+        (project / "slides" / "photo.md").write_text(
+            "![](../assets/inside.png)\n\n![](../../outside.png)\n", encoding="utf-8"
+        )
+        result = runner.invoke(main, command)
+        assert result.exit_code == 0
+        output = " ".join(result.output.split())
+        assert "slides/photo.md: asset lives outside the project" in output
+        assert "outside.png" in output
+        assert "inside.png" not in output
+
+
 class TestDeckFallback:
     @pytest.mark.usefixtures("project")
     def test_clean_no_files_uses_deck(self, runner: CliRunner) -> None:
