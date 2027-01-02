@@ -646,13 +646,6 @@ def _is_project_file(path: Path, project_dir: Path) -> bool:
     )
 
 
-def _source_for(roots: AssetRoots, path: Path | None) -> AssetSource:
-    """Asset source for loaded text: its own file, or deck.py for text written there."""
-    if path is None:
-        return AssetSource.for_deck(roots)
-    return AssetSource.for_file(roots, path)
-
-
 def _editable_files(
     ctx: DeckContext,
     svg_path: Path,
@@ -715,8 +708,9 @@ def process_deck(deck: Deck, project_dir: Path, deck_path: Path) -> list[SlideDa
         parsed = parse_markdown_zones(md.text) if md is not None else None
         title = infer_slide_title(slide, parsed)
         loaded_notes = load_notes(slide, project_dir)
-        explicit_notes = _source_for(assets, loaded_notes.path).html(loaded_notes.text)
-        md_source = _source_for(assets, md.path if md is not None else None)
+        notes_source = AssetSource.for_text(assets, loaded_notes.path)
+        explicit_notes = notes_source.html(loaded_notes.text)
+        md_source = AssetSource.for_text(assets, md.path if md is not None else None)
         svg, md_notes = process_slide(slide, ctx, i + 1, parsed, md_source)
         notes = "\n".join(filter(None, [explicit_notes, md_notes]))
 
